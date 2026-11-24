@@ -109,6 +109,7 @@ class BoringNotchSkyLightWindow: NSPanel {
     
     private var observers: Set<AnyCancellable> = []
     
-    override var canBecomeKey: Bool { OrchestratorManager.shared.keyboardWindow === self || OrchestratorKeyGate.terminalWantsKey }
+    override var canBecomeKey: Bool { OrchestratorKeyGate.canBecomeKey(self) }
+    override func sendEvent(_ event: NSEvent) { OrchestratorKeyGate.deliver(event, to: self) { super.sendEvent($0) } }
     override var canBecomeMain: Bool { false }
 }
