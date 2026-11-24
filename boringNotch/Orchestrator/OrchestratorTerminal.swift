@@ -7,11 +7,26 @@ enum OrchestratorKeyGate {
     nonisolated(unsafe) static var terminalWantsKey = false
     private static var previousApp: NSRunningApplication?
 
+    /// The notch panel's canBecomeKey: a typing session, the terminal, or a click into a text field.
+    static func canBecomeKey(_ w: NSWindow) -> Bool {
+        OrchestratorManager.shared.keyboardWindow === w || terminalWantsKey || OrchestratorClickKey.window === w
+    }
+
+    /// The notch panel's sendEvent (see OrchestratorClickKey). Keying the panel may activate the app before the
+    /// field owner's activate() looks, so the app to hand back to is noted first.
+    static func deliver(_ e: NSEvent, to w: NSWindow, send: (NSEvent) -> Void) {
+        OrchestratorClickKey.deliver(e, to: w, willKey: rememberFrontmost, send: send)
+    }
+
     /// The notch is a non-activating panel of an app that is never active, so a key panel still
     /// doesn't get keystrokes. Activate while the message box or terminal has focus; restore() hands it back.
     static func activate() {
-        if let a = NSWorkspace.shared.frontmostApplication, a != NSRunningApplication.current { previousApp = a }
+        rememberFrontmost()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private static func rememberFrontmost() {
+        if let a = NSWorkspace.shared.frontmostApplication, a != NSRunningApplication.current { previousApp = a }
     }
 
     /// refocus false = the user clicked another app, which already took focus.

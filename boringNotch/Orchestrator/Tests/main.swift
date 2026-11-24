@@ -128,4 +128,5 @@ if ProcessInfo.processInfo.environment["ORCH_DEPLOY_MOCK"] != nil { await runQui
 runQuickMe4SelectionTest()
 runQuickGrowTest()
 runQuickE8rTests()
+runQuickFocusTest()
 print("OK")
