@@ -1,0 +1,23 @@
+
+ ▐▛███▛█   Claude Code v2.1.331
+▝▜██████▀  Haiku 5.5 · Claude Max
+ ▝▝   ▝▝   /tmp/sample
+
+❯ Use the AskUserQuestion tool once with two single-select questions: Fruit and Color. Do nothing else.
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Fruit  ☒ Color  ✔ Submit  →
+
+Review your answers
+
+ ● Which fruit do you want?
+   → apple
+
+ ● Which color do you want?
+   → red
+
+❯ 1. Submit answers
+  2. Cancel
+
+
+

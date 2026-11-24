@@ -585,10 +585,6 @@ private struct QuestionCard: View {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 5) {
-                        if card.review, let b = card.body {
-                            Text(b).font(OT.F.meta).foregroundStyle(OT.C.text5)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
                         ForEach(card.items.filter { $0.role == .normal }, id: \.number) { row($0) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -634,7 +630,7 @@ private struct QuestionCard: View {
                         if let p = card.progress { Text(p).font(OT.F.meta).foregroundStyle(OT.C.text6) }
                     }
                 }
-                questionText
+                if card.review { reviewList } else { questionText }
             }
             .id("question")
             // Claude Code draws the preview of the option its ❯ is on; show it while that option is the highlighted one.
@@ -668,6 +664,32 @@ private struct QuestionCard: View {
                         .lineLimit(1).truncationMode(.middle)
                         .padding(.leading, 13)
                 }
+            }
+        }
+    }
+
+    /// The review step (several questions in one prompt): each question with the answer it got; Submit answers / Cancel are the
+    /// pinned options below. Falls back to the screen's text if the list didn't parse.
+    private var reviewList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Review your answers").font(OT.F.title).foregroundStyle(OT.C.text)
+            if card.reviewAnswers.isEmpty, let b = card.body {
+                Text(verbatim: b).font(OT.F.prose).foregroundStyle(OT.C.text3).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(card.reviewAnswers.enumerated()), id: \.offset) { _, a in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(proseAttributed(a.question)).font(OT.F.ui).foregroundStyle(OT.C.text4)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: "→").foregroundStyle(OT.C.text5)
+                        Text(verbatim: a.answer.isEmpty ? "No answer" : a.answer).foregroundStyle(a.answer.isEmpty ? OT.C.text6 : OT.C.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(OT.F.prose.weight(.medium))
+                }
+                .padding(.vertical, 7).padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(OT.C.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: OT.R.cardS))
             }
         }
     }

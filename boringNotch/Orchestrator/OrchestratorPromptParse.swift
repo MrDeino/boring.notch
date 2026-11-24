@@ -59,6 +59,8 @@ private func scanPrompt(_ screen: String, window: Int) -> (lines: [String], opti
     // The footer wraps onto a second line when it grows (typing in a free-text option adds "ctrl+g to edit in Vim"): match the joined text.
     let footer = lines.dropFirst(bestEnd + 1).joined(separator: " ").localizedCaseInsensitiveContains("esc to cancel")
         || lines.contains { $0 == "Ready to submit your answers?" }
+        // Claude Code 2.1.331: the review step lost both that line and the footer; its heading above the options is the marker.
+        || lines.prefix(bestIdx.first ?? 0).suffix(12).contains("Review your answers")
     // A preview box runs on below the last option (plus its "Notes:" line); no input box (❯ line) may sit in between.
     let near = bestEnd >= lines.count - 4 || preview && !lines.dropFirst(bestEnd + 1).contains { $0.hasPrefix("❯") }
     guard bestEnd >= 0 && near && footer else { return nil }
@@ -83,6 +85,25 @@ struct PromptCardOption: Equatable {
     var role: Role = .normal
     /// Multi-select checkbox state; nil on rows without a checkbox.
     var checked: Bool? = nil
+}
+
+struct ReviewAnswer: Equatable {
+    let question: String
+    var answer: String
+}
+
+/// The review step's list: "● question" lines (wrapped lines joined), each followed by "→ answer" lines.
+func reviewAnswers(_ lines: [String]) -> [ReviewAnswer] {
+    var out: [ReviewAnswer] = [], inAnswer = false
+    for l in lines {
+        if l.hasPrefix("●") { out.append(ReviewAnswer(question: l.dropFirst().trimmingCharacters(in: .whitespaces), answer: "")); inAnswer = false }
+        else if l.hasPrefix("→"), !out.isEmpty { out[out.count - 1].answer = l.dropFirst().trimmingCharacters(in: .whitespaces); inAnswer = true }
+        else if !out.isEmpty, l != "Ready to submit your answers?" {
+            let k = out.count - 1
+            if inAnswer { out[k].answer += " " + l } else { out[k] = ReviewAnswer(question: out[k].question + " " + l, answer: out[k].answer) }
+        }
+    }
+    return out
 }
 
 struct PromptTab: Equatable {
@@ -111,6 +132,8 @@ struct PromptCard: Equatable {
     var currentTab: Int? = nil
     /// The "Review your answers" step.
     var review = false
+    /// Review step: each question with the answer it got ("● question" then "→ answer" lines).
+    var reviewAnswers: [ReviewAnswer] = []
     /// The preview box Claude Code draws for the option its ❯ is on (options with `preview`), as plain lines.
     var preview: String? = nil
 }
@@ -152,7 +175,7 @@ func detectPromptCard(screen: String) -> PromptCard? {
     let dashed: (String) -> Bool = { isRule($0, "╌") }
     let after = lines.dropFirst(last + 1)
     let ruleAbove = (0..<first).reversed().first { full(lines[$0]) }
-    let chipIdx = ((ruleAbove.map { $0 + 1 } ?? 0)..<first).first { "←☐☒✔".contains(lines[$0].first!) }
+    let chipIdx = ((ruleAbove.map { $0 + 1 } ?? 0)..<first).first { "←☐☒✔✓".contains(lines[$0].first!) }
     var kind = PromptCard.Kind.permission
     if chipIdx != nil || after.contains(where: { $0.localizedCaseInsensitiveContains("enter to select") }) { kind = .question }
 
@@ -186,7 +209,7 @@ func detectPromptCard(screen: String) -> PromptCard? {
             var chips: [(done: Bool, label: String)] = []
             var cur: (done: Bool, label: String)?
             for ch in lines[c] {
-                if "☐☒✔".contains(ch) { if let x = cur { chips.append(x) }; cur = (ch == "☒", "") }
+                if "☐☒✔✓".contains(ch) { if let x = cur { chips.append(x) }; cur = (ch == "☒", "") }
                 else if ch != "←" && ch != "→" { cur?.label.append(ch) }
             }
             if let x = cur { chips.append(x) }
@@ -207,7 +230,8 @@ func detectPromptCard(screen: String) -> PromptCard? {
             let l = Array(lines[((chipIdx ?? -1) + 2)..<first])
             card.review = true
             card.question = "Review your answers"
-            card.body = l.dropLast().joined(separator: "\n") // last line is "Ready to submit your answers?"
+            card.body = (l.last == "Ready to submit your answers?" ? l.dropLast() : l[...]).joined(separator: "\n") // that line is gone in 2.1.331
+            card.reviewAnswers = reviewAnswers(l)
             card.currentTab = card.tabs.count - 1
             card.header = nil; card.progress = nil
         }
