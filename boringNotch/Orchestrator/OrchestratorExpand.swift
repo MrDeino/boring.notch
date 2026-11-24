@@ -32,7 +32,11 @@ final class OrchestratorExpand: ObservableObject {
 
     func openSize(for vm: BoringViewModel) -> CGSize {
         let k = key(vm)
-        return sizes[k] ?? CGSize(width: openNotchSize.width, height: openNotchSize.height + fitHeight(k))
+        guard let s = sizes[k] else { return CGSize(width: openNotchSize.width, height: openNotchSize.height + fitHeight(k)) }
+        // Expanded (not the terminal): a question sheet grows it too, up to the prompt cap (quick fli).
+        guard !terminal.contains(k), let card = fits[k]?["card"], card > 0 else { return s }
+        let screen = windows[k]?.w?.screen?.frame.size ?? CGSize(width: 1440, height: 900)
+        return CGSize(width: s.width, height: max(s.height, min(promptCardMaxHeight(screen: screen), s.height + card)))
     }
 
     /// Current extra height of one source (so a view can exclude its own fit when measuring).
@@ -56,7 +60,7 @@ final class OrchestratorExpand: ObservableObject {
         fits[k, default: [:]][source] = e
         if let window { windows[k] = WeakWindow(window) }
         vms[k] = WeakVM(vm)
-        guard level(for: vm) == .open, vm.notchState == .open else { return }
+        guard level(for: vm) != .terminal, vm.notchState == .open else { return }
         let target = openSize(for: vm)
         guard target.height != vm.notchSize.height else { return }
         animate(vm, to: target)
@@ -125,6 +129,8 @@ final class OrchestratorExpand: ObservableObject {
             if cur == .open { grow(vm, w) }
             if expanded.contains(k) { terminal.insert(k) }
         }
+        // Into or out of the terminal: a question sheet's fit applies at expanded only.
+        if target != .open, vm.notchState == .open, openSize(for: vm).height != vm.notchSize.height { animate(vm, to: openSize(for: vm)) }
     }
 
     /// Back from expanded (not an outside click): the hover-exit closes skip this notch for a moment (see holdsOpen).

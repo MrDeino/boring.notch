@@ -1,0 +1,32 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Brief
+
+Project: sample-garden (synthetic example, GSD quick)
+
+GOAL: Water the seedlings on a schedule that follows the kitchen plan above, so nothing dries out while the counters are rebuilt.
+
+CONTEXT: The plan has three stages. The first clears the galley and moves the pots, the second covers cleaning and storage, and the third is upkeep and review. Watering has to fit around all three without moving the trays twice.
+
+- Area: the **Watering** view and its schedule list
+- Related phase: none, this is a quick task
+- Every tray keeps its label facing forward
+1. Read the current schedule and the tray list
+2. Move the dawn slot to fit around the cleaning stage
+3. Add a reminder for the upkeep review
+4. Check that no tray is skipped for more than a day
+
+CONSTRAINTS: Stay on the current branch. Do not change the tray labels. Keep the change small and reversible, and leave the kitchen plan itself alone.
+
+DONE WHEN: every tray has a slot each day, the reminder shows for the review, the schedule test passes and the build succeeds. FINAL-QUESTION-LINE
+
+❯ 1. Dispatch
+     Start the run now
+  2. Edit brief
+     Change the text first
+  3. Cancel
+     Do nothing
+  4. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

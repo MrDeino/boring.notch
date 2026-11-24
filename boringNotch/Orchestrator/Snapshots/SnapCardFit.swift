@@ -59,13 +59,21 @@ extension Snap {
         let hEnd = await show(nil, "dismissed again")
         check(abs(hEnd - open) <= 1, "back to open after the last card")
 
-        // Expanded keeps the expanded layout: the card never asks for a fit there.
+        // Expanded keeps the expanded layout for a card that fits; a taller question sheet grows it (quick fli) and it shrinks back after.
         ex.setLevel(.expanded, vm: vm, window: window)
         try? await Task.sleep(for: .milliseconds(600))
         let hx = vm.notchSize.height
         await m.snapshotApply(loaded: true, chat: chat("question6.txt"), state: state)
         try? await Task.sleep(for: .milliseconds(1100))
         check(abs(vm.notchSize.height - hx) <= 1 && ex.level(for: vm) == .expanded, "expanded stays as it was (\(Int(hx)) -> \(Int(vm.notchSize.height)))")
+        await m.snapshotApply(loaded: true, chat: chat("question-long.txt"), state: state)
+        try? await Task.sleep(for: .milliseconds(1100))
+        let hTall = vm.notchSize.height
+        print("cardfit expanded tall: h=\(Int(hTall)) from \(Int(hx)) cap=\(Int(cap))")
+        check(hTall > hx + 1 && hTall <= cap + 1 && ex.level(for: vm) == .expanded, "expanded grows for a tall question (\(Int(hx)) -> \(Int(hTall)))")
+        await m.snapshotApply(loaded: true, chat: chat(nil), state: state)
+        try? await Task.sleep(for: .milliseconds(1100))
+        check(abs(vm.notchSize.height - hx) <= 1, "expanded back after the answer (\(Int(vm.notchSize.height)) != \(Int(hx)))")
 
         ex.reset()
         window.contentView = nil

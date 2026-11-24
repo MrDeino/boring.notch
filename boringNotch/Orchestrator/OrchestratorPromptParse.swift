@@ -111,6 +111,8 @@ struct PromptCard: Equatable {
     var currentTab: Int? = nil
     /// The "Review your answers" step.
     var review = false
+    /// The preview box Claude Code draws for the option its ❯ is on (options with `preview`), as plain lines.
+    var preview: String? = nil
 }
 
 /// Optimistic checkbox state: a pending toggle wins until the screen agrees, then it drops.
@@ -172,6 +174,7 @@ func detectPromptCard(screen: String) -> PromptCard? {
     // Options carry no checkbox glyph either, so toggling never changes the card's identity.
     var card = PromptCard(options: zip(sc.options, items).map { PromptOption(number: $0.number, label: $1.label) },
                           kind: kind, items: items, highlighted: sc.marked)
+    if sc.preview { card.preview = promptPreview(screen: screen) }
     card.multiSelect = items.contains { $0.checked != nil }
     if card.multiSelect { card.kind = .question; kind = .question }
     if kind == .question {
@@ -231,6 +234,26 @@ func detectPromptCard(screen: String) -> PromptCard? {
         }
     }
     return card
+}
+
+/// The inside of the preview box right of the options: the box opens on the first option's line (┌ at some column) and
+/// closes on the first └ below at that column. Lines keep their indentation; trailing blank lines dropped.
+// ponytail: columns counted in Characters, so a wide glyph (CJK, emoji) left of the box shifts the cut.
+func promptPreview(screen: String) -> String? {
+    let raw = screen.split(separator: "\n", omittingEmptySubsequences: false).map { Array($0) }
+    let option = #/^[ \u{a0}]*(❯[ \u{a0}]*)?1\.[ \u{a0}]/#
+    guard let top = raw.lastIndex(where: { String($0).firstMatch(of: option) != nil && $0.contains("┌") }),
+          let col = raw[top].firstIndex(of: "┌"),
+          let bottom = raw[(top + 1)...].firstIndex(where: { $0.count > col && $0[col] == "└" }) else { return nil }
+    var body = raw[(top + 1)..<bottom].map { l -> String in
+        guard l.count > col + 1 else { return "" }
+        var s = Array(l[(col + 1)...])
+        if let r = s.lastIndex(of: "│") { s = Array(s[..<r]) }
+        if s.first == " " { s.removeFirst() }
+        return String(String(s).reversed().drop { $0 == " " || $0 == "\u{a0}" }.reversed())
+    }
+    while body.last?.isEmpty == true { body.removeLast() }
+    return body.isEmpty ? nil : body.joined(separator: "\n")
 }
 
 /// Pill text for a permission option; the full label stays the tooltip.

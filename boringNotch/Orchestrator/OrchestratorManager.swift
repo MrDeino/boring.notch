@@ -441,7 +441,7 @@ final class OrchestratorManager: ObservableObject {
 
     /// Recomputes the live reply from the current screen and transcript (called after either changes).
     func updateLiveReply() {
-        let working = chatLive ?? (liveStatus != nil)
+        let working = (chatLive ?? (liveStatus != nil)) || screenBusy(screen) // spinner hidden while text streams (quick fli)
         let blocks = OrchestratorTranscriptStore.shared.blocks
         let turn = blocks.last { $0.kind == .user }?.id
         if turn != liveIgnoredTurn { liveIgnored = []; liveIgnoredTurn = turn }
@@ -455,7 +455,7 @@ final class OrchestratorManager: ObservableObject {
                 try? await Task.sleep(for: .seconds(3))
                 guard !Task.isCancelled, let self else { return }
                 self.liveEnd = nil
-                if liveEndDue(working: self.chatLive ?? (self.liveStatus != nil), hasRow: true, cardUp: self.prompt != nil, screen: self.screen) {
+                if liveEndDue(working: (self.chatLive ?? (self.liveStatus != nil)) || screenBusy(self.screen), hasRow: true, cardUp: self.prompt != nil, screen: self.screen) {
                     if let r = self.liveReply { self.liveIgnored.formUnion(liveKeys(r)) } // the screen still shows it: don't bring it back
                     self.liveReply = nil
                 }
