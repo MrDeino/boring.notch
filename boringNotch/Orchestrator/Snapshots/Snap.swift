@@ -405,6 +405,11 @@ struct Snap {
             Scene(name: "86-bg-card-monitor-ended", chat: chat(""), blocks: shortBlocks, expanded: true, bg: snapBgTasks(), bgCard: "m2"),
             Scene(name: "87-bg-card-open-level", chat: chat(""), blocks: shortBlocks, bg: snapBgTasks(), bgCard: "a2"),
             Scene(name: "57-runlog-open", chat: chat(""), blocks: longBlocks, logRun: "261014024541-r002"),
+            // Quick e8r: live tool block (heading + newest calls), collapsed summaries, a summary opened; preview question card.
+            Scene(name: "88-tools-live-open", chat: chat(working), blocks: markerBlocks),
+            Scene(name: "89-tools-live-expanded", chat: chat(working), blocks: markerBlocks, expanded: true),
+            Scene(name: "90-tools-summary-opened", chat: chat(""), blocks: markerBlocks, expanded: true, askOpen: true),
+            Scene(name: "91-ask-preview-open", chat: askChat("question-preview.txt")),
         ]
 
         var gapBad: [String] = [], gapOK = 0
@@ -417,7 +422,7 @@ struct Snap {
             if let b = s.before { await m.snapshotApply(loaded: true, chat: b, state: StateResponse(runs: [], usage: nil)) }
             await m.snapshotApply(loaded: s.loaded, chat: s.chat, state: s.calm ? StateResponse(runs: [], usage: nil) : StateResponse(runs: state.runs, usage: state.usage, deploys: s.deploys.isEmpty ? nil : try! JSONDecoder().decode([Deploy].self, from: Data("[\(s.deploys.joined(separator: ","))]".utf8))), runsBoard: s.runsBoard)
             m.statusMenuOpen = s.menu
-            OrchestratorTranscriptStore.shared.snapshotSet(blocks: s.blocks, pending: s.sends, attachments: s.attachments, draft: s.draft, askOpen: s.askOpen ? ["a2", "a3"] : [])
+            OrchestratorTranscriptStore.shared.snapshotSet(blocks: s.blocks, pending: s.sends, attachments: s.attachments, draft: s.draft, askOpen: s.askOpen ? ["a2", "a3", "tools-m2"] : [])
             OrchestratorFileQueue.shared.snapshotSet(s.files)
             Defaults[.orchRunsRailCollapsed] = s.railCollapsed
             PromptCardController.shared.snapshotSet(pressed: s.pressed, note: s.note, pending: s.pending, dismissCurrent: s.dismissed)

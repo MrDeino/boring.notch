@@ -373,10 +373,21 @@ struct OrchestratorChatView: View {
                         .truncationMode(.tail)
                 }
             } else {
-                ForEach(store.blocks.suffix(maxRows)) { b in
-                    ChatBlockRow(block: b, proseLineLimit: proseLineLimit, expanded: expanded, caret: caretVisible(live: manager.chatLive, working: manager.liveStatus != nil, kind: b.kind, id: b.id, newestID: store.blocks.last?.id) && store.pending.isEmpty && manager.liveReply == nil, onClick: expandChat, onCopied: showCopied, askOpen: store.askOpen.contains(b.id), onAskToggle: { toggleAsk(b.id) })
-                        .equatable()
-                        .transition(.identity)
+                // Quick e8r: a run of tool calls is one activity block (live while it is the turn's newest row), text in order around it.
+                let items = chatItems(store.blocks)
+                ForEach(items.suffix(maxRows)) { item in
+                    switch item {
+                    case .block(let b):
+                        ChatBlockRow(block: b, proseLineLimit: proseLineLimit, expanded: expanded, caret: caretVisible(live: manager.chatLive, working: manager.liveStatus != nil, kind: b.kind, id: b.id, newestID: store.blocks.last?.id) && store.pending.isEmpty && manager.liveReply == nil, onClick: expandChat, onCopied: showCopied, askOpen: store.askOpen.contains(b.id), onAskToggle: { toggleAsk(b.id) })
+                            .equatable()
+                            .transition(.identity)
+                    case .tools(let tools):
+                        let live = item.id == items.last?.id && manager.liveReply == nil && (manager.chatLive ?? (manager.liveStatus != nil) || manager.prompt != nil)
+                        ToolActivityRow(tools: tools, live: live, waiting: manager.prompt != nil, open: store.askOpen.contains(item.id), proseLineLimit: proseLineLimit, expanded: expanded,
+                                        onToggle: { toggleAsk(item.id) }, onClick: expandChat, onCopied: showCopied)
+                            .equatable()
+                            .transition(.identity)
+                    }
                 }
                 // Quick e1d: the reply as it is being written; the transcript block takes this row's place with no animation.
                 // Stays up while a card is (the card's lead-in is seeded into it), and until the transcript block takes over.
@@ -1104,6 +1115,87 @@ private struct ChatBlockRow: View, Equatable {
         }
             if diffOpen && !expanded && canDiff { diffCard }
         }
+    }
+}
+
+/// Quick e8r: a run of tool calls the way the terminal shows it. Live: a spinner heading saying what is happening and the newest
+/// three calls under it, in a fixed height so nothing moves as lines rotate. Otherwise one quiet summary line that taps open to the
+/// full rows (open state in the store, like question rows).
+private struct ToolActivityRow: View, Equatable {
+    static func == (a: Self, b: Self) -> Bool {
+        a.tools == b.tools && a.live == b.live && a.waiting == b.waiting && a.open == b.open && a.proseLineLimit == b.proseLineLimit && a.expanded == b.expanded
+    }
+    static let slots = 3
+    static let lineHeight: CGFloat = 16
+
+    let tools: [ChatBlock]
+    let live: Bool
+    let waiting: Bool
+    let open: Bool
+    let proseLineLimit: Int?
+    let expanded: Bool
+    var onToggle: () -> Void = {}
+    var onClick: () -> Void = {}
+    var onCopied: () -> Void = {}
+
+    var body: some View {
+        if live { liveBlock } else { summary }
+    }
+
+    private var liveBlock: some View {
+        let recent = Array(tools.suffix(Self.slots))
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                OrchPulseDot(color: OT.C.claude).frame(width: 10, alignment: .center)
+                Text(verbatim: activityHeading(tools, waiting: waiting)).font(OT.F.ui).foregroundStyle(OT.C.text2)
+                    .lineLimit(1).truncationMode(.middle).orchShimmer(!waiting)
+                Spacer(minLength: 0)
+            }
+            .frame(height: Self.lineHeight + 2, alignment: .leading)
+            ForEach(0..<Self.slots, id: \.self) { i in
+                // Oldest first, newest at the bottom once full; blank slots below keep the height while the block fills.
+                Group { if i < recent.count { line(recent[i]) } else { Color.clear } }
+                    .frame(height: Self.lineHeight, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func line(_ b: ChatBlock) -> some View {
+        let l = activityLine(b)
+        let c: Color = switch toolMarker(result: b.result) { case .running: OT.C.text6; case .done: OT.C.green; case .error: OT.C.red }
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: "\u{23BF}").font(OT.F.meta).foregroundStyle(OT.C.text6).frame(width: 10, alignment: .trailing)
+            Circle().fill(c).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+            Text(verbatim: l.call).font(OT.F.monoChip).foregroundStyle(OT.C.text4).lineLimit(1).truncationMode(.middle)
+                .layoutPriority(1)
+            if let r = l.result {
+                Text(verbatim: r).font(OT.F.meta).foregroundStyle(toolResultIsError(b.result) ? OT.C.redText : OT.C.text6).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: OT.S.gapS) {
+            Button(action: onToggle) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(verbatim: open ? "▾" : "▸").font(OT.F.meta).foregroundStyle(OT.C.text6).frame(width: 10, alignment: .center)
+                    Text(verbatim: activitySummary(tools)).font(OT.F.meta).foregroundStyle(OT.C.text5).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(open ? "Hide tool calls" : "Show tool calls")
+            if open {
+                ForEach(tools) { b in
+                    ChatBlockRow(block: b, proseLineLimit: proseLineLimit, expanded: expanded, onClick: onClick, onCopied: onCopied)
+                        .equatable()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
