@@ -552,6 +552,11 @@ struct PendingMessage: Equatable, Identifiable {
     var paths: [String] = []  // server paths uploaded so far; Retry reuses them
     var files: [FileChip] = [] // uploaded via /api/chat/file
     var resent = false // auto re-sent once already; never again
+    /// Last block id when it was queued: only blocks after it can show it arrived.
+    var after: String? = nil
+    /// A turn ran (or a card was up) after it was sent: Claude Code may have taken it as queued input, which
+    /// serve's blocks don't show, so it is never re-sent automatically.
+    var turnSeen = false
     var wireText: String { chatTextWithImages(text, paths: paths, files: files.compactMap(\.path)) }
 }
 
@@ -568,10 +573,13 @@ let chatPlaceholder = #/\[(?:Pasted text #\d+[^\]]*|Image #\d+|image: [^\]]*|fil
 
 /// Whether one transcript user line is this sent message: whitespace-insensitive, and a placeholder in the
 /// line stands for any run of the sent text (literal parts must appear in order, first at the start, last at the end).
-func chatLineMatches(sent: String, line: String) -> Bool {
-    let want = normalizeChatText(sent.replacing(chatPlaceholder, with: " "))
-    let parts = line.split(separator: chatPlaceholder, omittingEmptySubsequences: false).map { normalizeChatText(String($0)) }
-    guard parts.count > 1 else { return want == normalizeChatText(line) }
+func chatLineMatches(sent: String, line rawLine: String) -> Bool {
+    let want = chatMatchKey(sent.replacing(chatPlaceholder, with: " "))
+    let line = unwrapQueuedMessage(rawLine)
+    // A longer message wrapped or prefixed by Claude Code (e.g. delivered mid-turn) still counts when whole.
+    if want.count >= 12, chatMatchKey(line).contains(want) { return true }
+    let parts = line.split(separator: chatPlaceholder, omittingEmptySubsequences: false).map { chatMatchKey(String($0)) }
+    guard parts.count > 1 else { return want == chatMatchKey(line) }
     var rest = Substring(want)
     guard rest.hasPrefix(parts[0]) else { return false }
     rest = rest.dropFirst(parts[0].count)
@@ -580,6 +588,33 @@ func chatLineMatches(sent: String, line: String) -> Bool {
         rest = rest[r.upperBound...]
     }
     return rest.hasSuffix(parts[parts.count - 1])
+}
+
+/// Claude Code's wrapper for a message typed while it was working ("The user sent a new message while you were
+/// working: …" in a system-reminder), removed so the message itself is compared.
+func unwrapQueuedMessage(_ s: String) -> String {
+    var t = s.replacing(#/<\/?system-reminder>/#, with: " ")
+    if let r = t.range(of: "The user sent a new message while you were working:") { t = String(t[r.upperBound...]) }
+    if let r = t.range(of: "IMPORTANT: After completing your current task") { t = String(t[..<r.lowerBound]) }
+    return t
+}
+
+/// Comparison form: whitespace-normalized, case-folded, without a leading markdown marker ("- ", "* ", "> ", "# ", "1. ")
+/// on any line, so a message that starts with markdown matches however it was recorded or rendered.
+func chatMatchKey(_ s: String) -> String {
+    let lines = s.split(whereSeparator: \.isNewline).map { $0.replacing(#/^\s*(?:[-*+>]|#{1,6}|\d+[.)])\s+/#, with: "") }
+    return normalizeChatText(lines.joined(separator: " ")).lowercased()
+}
+
+/// Whether the text shows anywhere in the transcript after `after` (every block kind and field), i.e. it may have
+/// arrived. Unknown anchor (cleared, trimmed): the whole transcript is searched.
+func transcriptMentions(_ text: String, blocks: [ChatBlock], after: String?) -> Bool {
+    let want = chatMatchKey(unwrapQueuedMessage(text.replacing(chatPlaceholder, with: " ")))
+    guard !want.isEmpty else { return false }
+    let start = after.flatMap { a in blocks.firstIndex { $0.id == a } }.map { $0 + 1 } ?? 0
+    return blocks[start...].contains { b in
+        [b.text, b.target, b.result, b.description].contains { $0.map { chatMatchKey(unwrapQueuedMessage($0)).contains(want) } ?? false }
+    }
 }
 
 /// Slash commands aren't recorded as plain user blocks, so they can't be confirmed (and must never be re-run).
@@ -596,8 +631,10 @@ func pendingAfterClear(_ pending: [PendingMessage]) -> [PendingMessage] {
 
 /// `idleSince`: when the current turn ended, nil while a turn is live. Claude Code records a message sent mid-turn
 /// only when it takes the queued input, after the turn, so the stale clock starts at the later of send and turn end.
-/// A sent row whose message isn't in the transcript `staleAfter` later is queued to send once more (`resent`);
-/// still missing after that it fails (Retry), never a silent grey row. Several messages queued mid-turn can be
+/// A sent row whose message isn't in the transcript `staleAfter` later is re-sent once (`resent`) only when that is
+/// certain to be safe: no turn ran since it was sent (Claude Code takes a message typed mid-turn as queued input,
+/// which serve's blocks don't show) and its text appears nowhere after it. Otherwise, or missing again, it fails
+/// (Not sent + Retry): never a silent grey row, never a second copy. Several messages queued mid-turn can be
 /// recorded as one block, one per line: each line is claimed once.
 func reconcilePending(_ pending: [PendingMessage], blocks: [ChatBlock], known: Set<String>, now: Date, idleSince: Date? = .distantPast, staleAfter: TimeInterval = 30) -> (pending: [PendingMessage], known: Set<String>) {
     var known = known
@@ -618,14 +655,16 @@ func reconcilePending(_ pending: [PendingMessage], blocks: [ChatBlock], known: S
         return false
     }
     var out: [PendingMessage] = []
-    for p in pending {
+    for var p in pending {
+        if p.state == .sent, let t = p.sentAt, idleSince.map({ $0 > t }) ?? true { p.turnSeen = true }
         if p.state != .queued {
             if claim(p) { continue }
             if p.state == .sent, let t = p.sentAt, let idle = idleSince, now.timeIntervalSince(max(t, idle)) > staleAfter {
                 // ponytail: a command can't be confirmed, so it's dropped as before; upgrade = serve echoing a client id.
                 if isChatCommand(p.text) { continue }
                 var q = p
-                if p.resent { q.state = .failed } else { q.state = .queued; q.resent = true }
+                let safe = !p.resent && !p.turnSeen && !transcriptMentions(p.wireText, blocks: blocks, after: p.after)
+                if safe { q.state = .queued; q.resent = true } else { q.state = .failed }
                 out.append(q)
                 continue
             }

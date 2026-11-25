@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-10-14)
 Phase: 9
 Plan: Not started
 Status: Milestone complete
-Last activity: 2026-11-25 - Completed quick task 261125-lve: sent messages confirmed, re-sent once, or shown failed
+Last activity: 2026-11-26 - Completed quick task 261126-d36: never re-send a message Claude Code took mid-turn
 
 Progress: [██████████] 100%
 
@@ -147,3 +147,4 @@ Resume file: None
 | 261124-fli | Question sheet: text before a question shows while it is pending (cause: spinner hidden while text streams -> 3 s grace dropped the live row; footer "esc to interrupt" now counts as working), whole question in a scroll area with tools as "Used N tools" and the option preview, options pinned, notch grows at open and expanded | 2026-11-24 | .planning/quick/261124-fli-question-sheet-and-leadin |
 | 261124-frv | Multi-question review step shows as a card (Claude Code 2.1.331 dropped the "Ready to submit" line and Esc footer, so no dialog was found): question → answer rows, Submit answers / Cancel pinned | 2026-11-24 | .planning/quick/261124-frv-multiq-review-card |
 | 261125-lve | Sent chat messages are confirmed (placeholder/merged-line tolerant), re-sent once, or shown failed; reconcile on a 2 s loop; /clear drops old sent rows; pending bubbles 2 lines | 2026-11-25 | .planning/quick/261125-lve-sent-messages-confirmed-or-resent |
+| 261126-d36 | Auto re-send only when certain: mid-turn messages (queued_command, not in serve blocks) are never re-sent; wrapper/markdown-tolerant matching; all-block mention search | 2026-11-26 | .planning/quick/261126-d36-no-resend-of-mid-turn-messages |

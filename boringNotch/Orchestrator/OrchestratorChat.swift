@@ -175,7 +175,7 @@ final class OrchestratorTranscriptStore: ObservableObject {
         // Older identical messages must not claim the new row.
         for b in blocks where b.kind == .user { knownUserIDs.insert(b.id) }
         nextPendingID += 1
-        pending.append(PendingMessage(id: nextPendingID, text: text, state: .queued, sentAt: nil, images: images, files: files))
+        pending.append(PendingMessage(id: nextPendingID, text: text, state: .queued, sentAt: nil, images: images, files: files, after: blocks.last?.id))
         drain()
         tick()
     }

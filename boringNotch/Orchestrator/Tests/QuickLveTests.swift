@@ -47,7 +47,8 @@ func runQuickLveTests() {
     precondition(r.pending.isEmpty)
     r = reconcilePending([sent(1, "late one", ago: 40, resent: true)], blocks: [u("b1", "late one")], known: [], now: now, idleSince: idle)
     precondition(r.pending.isEmpty)
-    // An older identical block (known) doesn't confirm it, so the new message isn't lost either.
+    // An older identical block (known) doesn't confirm it, so the new message isn't lost either; with no anchor
+    // that block still counts as doubt (quick d36), so it shows Not sent rather than going out again.
     r = reconcilePending([sent(1, "ok", ago: 40)], blocks: [u("b0", "ok")], known: ["b0"], now: now, idleSince: idle)
-    precondition(r.pending[0].state == .queued)
+    precondition(r.pending[0].state == .failed)
 }
