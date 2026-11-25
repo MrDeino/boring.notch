@@ -283,6 +283,26 @@ func heldLeadIn(screen: String, blocks: [ChatBlock]) -> String? {
     return lead.components(separatedBy: "\n\n").allSatisfy({ proseHeld($0, in: blocks) }) ? nil : lead
 }
 
+/// Claude Code's footer says "esc to interrupt" for as long as a turn runs. Its spinner line is hidden while text streams,
+/// so the spinner (and serve's `live`, read off it) alone take a turn writing a long reply for over (quick fli: the 3 s
+/// end-of-turn grace then dropped the text that leads in to a question, and it stayed ignored while the question was up).
+func screenBusy(_ screen: String) -> Bool {
+    screen.split(separator: "\n").filter { !$0.allSatisfy(\.isWhitespace) }.suffix(8).contains { $0.contains("esc to interrupt") }
+}
+
+/// What Claude wrote this turn before the question on screen: the turn's transcript prose, then the text the transcript
+/// doesn't hold yet (the live row, else the screen right above the dialog). nil when there is none.
+func questionLeadIn(blocks: [ChatBlock], live: String?, screen: String) -> String? {
+    let parts = [latestAssistantProse(blocks), live ?? heldLeadIn(screen: screen, blocks: blocks)].compactMap { $0 }
+    return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+}
+
+/// The turn's tool calls so far (since the user's last message), the question itself left out.
+func turnTools(_ blocks: [ChatBlock]) -> [ChatBlock] {
+    let since = blocks.lastIndex { $0.kind == .user }.map { $0 + 1 } ?? 0
+    return blocks[since...].filter { $0.kind == .tool && $0.name != "AskUserQuestion" }
+}
+
 /// Index of the rule above the input box (the `❯` line that is not a numbered option); nil while a dialog replaces the box.
 private func inputBoxTop(_ lines: [String]) -> Int? {
     lines.indices.last(where: { i in

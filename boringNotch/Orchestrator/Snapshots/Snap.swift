@@ -410,6 +410,15 @@ struct Snap {
             Scene(name: "89-tools-live-expanded", chat: chat(working), blocks: markerBlocks, expanded: true),
             Scene(name: "90-tools-summary-opened", chat: chat(""), blocks: markerBlocks, expanded: true, askOpen: true),
             Scene(name: "91-ask-preview-open", chat: askChat("question-preview.txt")),
+            // Quick fli: question sheet. The lead-in streamed before the dialog (before: a working frame), tools as one line.
+            // (95 first, 96 last: the scenes share the manager, and a live row carries over while a card is up)
+            Scene(name: "95-sheet-preview-expanded", chat: askChat("question-preview.txt"), expanded: true),
+            Scene(name: "97-sheet-review-open", chat: askChat("multiq-review-2.txt")),
+            Scene(name: "98-sheet-review-expanded", chat: askChat("multiq-review-2.txt"), expanded: true),
+            Scene(name: "92-sheet-leadin-long-open", chat: askChat("question-long-brief.txt"), blocks: markerBlocks, before: chat(fixture("leadin-stream-3.txt"))),
+            Scene(name: "93-sheet-leadin-long-expanded", chat: askChat("question-long-brief.txt"), blocks: markerBlocks, expanded: true, before: chat(fixture("leadin-stream-3.txt"))),
+            Scene(name: "94-sheet-multiq-2of3-expanded", chat: askChat("multiq3-2.txt"), blocks: markerBlocks, expanded: true, before: chat(fixture("leadin-stream-3.txt"))),
+            Scene(name: "96-sheet-leadin-screen-open", chat: askChat("leadin-1q.txt")),
         ]
 
         var gapBad: [String] = [], gapOK = 0
