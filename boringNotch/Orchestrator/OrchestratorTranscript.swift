@@ -438,6 +438,7 @@ struct PendingMessage: Equatable, Identifiable {
     var images: [Data] = []   // PNG bytes
     var paths: [String] = []  // server paths uploaded so far; Retry reuses them
     var files: [FileChip] = [] // uploaded via /api/chat/file
+    var resent = false // auto re-sent once already; never again
     var wireText: String { chatTextWithImages(text, paths: paths, files: files.compactMap(\.path)) }
 }
 
@@ -449,24 +450,76 @@ func normalizeChatText(_ s: String) -> String {
     s.split(whereSeparator: { $0.isWhitespace || $0 == "\u{a0}" }).joined(separator: " ")
 }
 
+/// Placeholders Claude Code (or serve) records in place of part of what was typed: a long paste, an image, a file.
+let chatPlaceholder = #/\[(?:Pasted text #\d+[^\]]*|Image #\d+|image: [^\]]*|file: [^\]]*)\]/#
+
+/// Whether one transcript user line is this sent message: whitespace-insensitive, and a placeholder in the
+/// line stands for any run of the sent text (literal parts must appear in order, first at the start, last at the end).
+func chatLineMatches(sent: String, line: String) -> Bool {
+    let want = normalizeChatText(sent.replacing(chatPlaceholder, with: " "))
+    let parts = line.split(separator: chatPlaceholder, omittingEmptySubsequences: false).map { normalizeChatText(String($0)) }
+    guard parts.count > 1 else { return want == normalizeChatText(line) }
+    var rest = Substring(want)
+    guard rest.hasPrefix(parts[0]) else { return false }
+    rest = rest.dropFirst(parts[0].count)
+    for p in parts.dropFirst().dropLast() where !p.isEmpty {
+        guard let r = rest.range(of: p) else { return false }
+        rest = rest[r.upperBound...]
+    }
+    return rest.hasSuffix(parts[parts.count - 1])
+}
+
+/// Slash commands aren't recorded as plain user blocks, so they can't be confirmed (and must never be re-run).
+func isChatCommand(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") }
+func isClearCommand(_ text: String) -> Bool { ["/clear", "/reset", "/new"].contains(normalizeChatText(text).lowercased()) }
+
+/// A /clear (or a new conversation from the terminal) replaced the transcript: rows typed into the old one can't
+/// arrive now. Drop the sent rows up to the latest sent /clear row (all sent rows if the clear wasn't ours);
+/// rows still to send, and failed ones (the user's call), stay.
+func pendingAfterClear(_ pending: [PendingMessage]) -> [PendingMessage] {
+    let cut = pending.lastIndex { $0.state == .sent && isClearCommand($0.text) } ?? pending.count
+    return pending.enumerated().filter { i, p in p.state != .sent || i > cut }.map(\.element)
+}
+
 /// `idleSince`: when the current turn ended, nil while a turn is live. Claude Code records a message sent mid-turn
 /// only when it takes the queued input, after the turn, so the stale clock starts at the later of send and turn end.
+/// A sent row whose message isn't in the transcript `staleAfter` later is queued to send once more (`resent`);
+/// still missing after that it fails (Retry), never a silent grey row. Several messages queued mid-turn can be
+/// recorded as one block, one per line: each line is claimed once.
 func reconcilePending(_ pending: [PendingMessage], blocks: [ChatBlock], known: Set<String>, now: Date, idleSince: Date? = .distantPast, staleAfter: TimeInterval = 30) -> (pending: [PendingMessage], known: Set<String>) {
     var known = known
+    var taken: [String: Set<Int>] = [:] // lines claimed this pass; -1 = the whole block
+    func claim(_ p: PendingMessage) -> Bool {
+        let want = p.wireText
+        for b in blocks.reversed() where b.kind == .user && (!known.contains(b.id) || taken[b.id] != nil) {
+            let t = taken[b.id] ?? []
+            if t.contains(-1) { continue }
+            let text = b.text ?? ""
+            if t.isEmpty && chatLineMatches(sent: want, line: text) { taken[b.id] = [-1]; return true }
+            let lines = text.split(whereSeparator: \.isNewline).map(String.init)
+            guard lines.count > 1 else { continue }
+            if let i = lines.indices.first(where: { !t.contains($0) && chatLineMatches(sent: want, line: lines[$0]) }) {
+                taken[b.id, default: []].insert(i); return true
+            }
+        }
+        return false
+    }
     var out: [PendingMessage] = []
     for p in pending {
         if p.state != .queued {
-            let want = normalizeChatText(p.wireText)
-            if let b = blocks.last(where: { $0.kind == .user && !known.contains($0.id) && normalizeChatText($0.text ?? "") == want }) {
-                known.insert(b.id)
+            if claim(p) { continue }
+            if p.state == .sent, let t = p.sentAt, let idle = idleSince, now.timeIntervalSince(max(t, idle)) > staleAfter {
+                // ponytail: a command can't be confirmed, so it's dropped as before; upgrade = serve echoing a client id.
+                if isChatCommand(p.text) { continue }
+                var q = p
+                if p.resent { q.state = .failed } else { q.state = .queued; q.resent = true }
+                out.append(q)
                 continue
             }
-            // ponytail: a sent message whose block text differs (e.g. a slash command) is dropped after staleAfter;
-            // upgrade = serve echoing a client id. Same for images if Claude Code rewrites the path (e.g. [Image #1]).
-            if p.state == .sent, let t = p.sentAt, let idle = idleSince, now.timeIntervalSince(max(t, idle)) > staleAfter { continue }
         }
         out.append(p)
     }
+    known.formUnion(taken.keys)
     return (out, known)
 }
 

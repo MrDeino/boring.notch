@@ -93,6 +93,7 @@ final class OrchestratorTranscriptStore: ObservableObject {
     /// (/clear): replace. Blocks the stream delivered while it was in flight are kept (mergeFullFetch).
     private func ingestFull(_ d: (running: Bool?, blocks: [ChatBlock]), snapshot: [ChatBlock]) {
         if d.running == false && d.blocks.isEmpty { return ingestBlocks(running: false, blocks: [], reset: true) }
+        if let last = snapshot.last, !d.blocks.contains(where: { $0.id == last.id }) { dropPreClear() }
         apply(mergeFullFetch(current: blocks, snapshot: snapshot, incoming: d.blocks))
     }
 
@@ -104,6 +105,7 @@ final class OrchestratorTranscriptStore: ObservableObject {
             needsFull = true
             return
         }
+        if reset, let last = blocks.last, !incoming.contains(where: { $0.id == last.id }) { dropPreClear() }
         apply(mergeChatBlocks(blocks, incoming, reset: reset).blocks)
     }
 
@@ -116,11 +118,50 @@ final class OrchestratorTranscriptStore: ObservableObject {
         OrchestratorManager.shared.updateLiveReply()
     }
 
+    private func dropPreClear() {
+        let kept = pendingAfterClear(pending)
+        if kept != pending { pending = kept }
+    }
+
+    private var verifying = false
     private func reconcile() {
-        guard !pending.isEmpty else { return }
+        guard !pending.isEmpty, !verifying else { return }
         let r = reconcilePending(pending, blocks: blocks, known: knownUserIDs, now: Date(), idleSince: idleSince)
+        // A row due to be re-sent or failed: confirm against a fresh full transcript first (ours may lag: notch
+        // closed, stream behind), so a message that did arrive is never typed twice.
+        let due = r.pending.contains { n in n.state != .sent && pending.contains { $0.id == n.id && $0.state == .sent } }
+        if due { Task { await verifyThenReconcile() } } else { commit(r) }
+    }
+
+    private func verifyThenReconcile() async {
+        guard !verifying else { return }
+        verifying = true
+        let snapshot = blocks
+        let d = await fetchBlocks(base: OrchestratorManager.baseURL, session: OrchestratorManager.shared.session, since: nil)
+        if let d { ingestFull(d, snapshot: snapshot) } // its reconcile is skipped (verifying)
+        verifying = false
+        guard d != nil else { return } // can't confirm: leave the row; the next tick tries again
+        commit(reconcilePending(pending, blocks: blocks, known: knownUserIDs, now: Date(), idleSince: idleSince))
+    }
+
+    private func commit(_ r: (pending: [PendingMessage], known: Set<String>)) {
         if r.known != knownUserIDs { knownUserIDs = r.known }
         if r.pending != pending { pending = r.pending }
+        if pending.contains(where: { $0.state == .queued }) { drain() }
+    }
+
+    private var ticking = false
+    /// Reconcile on a clock too: a /clear or a message Claude Code dropped brings no new blocks to trigger it.
+    private func tick() {
+        guard !ticking else { return }
+        ticking = true
+        Task { @MainActor in
+            while !pending.isEmpty {
+                try? await Task.sleep(for: .seconds(2))
+                reconcile()
+            }
+            ticking = false
+        }
     }
 
     func attach(_ png: Data) { withAnimation(.easeOut(duration: 0.15)) { attachments.append(png) } }
@@ -136,6 +177,7 @@ final class OrchestratorTranscriptStore: ObservableObject {
         nextPendingID += 1
         pending.append(PendingMessage(id: nextPendingID, text: text, state: .queued, sentAt: nil, images: images, files: files))
         drain()
+        tick()
     }
 
     private func setPending(_ id: Int, _ state: PendingMessage.State, sentAt: Date? = nil) {
@@ -175,6 +217,7 @@ final class OrchestratorTranscriptStore: ObservableObject {
     func retry(_ id: Int) {
         setPending(id, .queued)
         drain()
+        tick()
     }
 
     func restore(_ id: Int) -> (text: String, images: [Data])? {
@@ -408,7 +451,7 @@ struct OrchestratorChatView: View {
     private func pendingRow(_ p: PendingMessage) -> some View {
         VStack(alignment: expanded ? .trailing : .leading, spacing: 2) {
             if !p.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ChatBlockRow(block: ChatBlock(pendingID: "pending-\(p.id)", text: p.text), proseLineLimit: proseLineLimit, expanded: expanded, onClick: expandChat, onCopied: showCopied)
+                ChatBlockRow(block: ChatBlock(pendingID: "pending-\(p.id)", text: p.text), proseLineLimit: proseLineLimit, expanded: expanded, onClick: expandChat, onCopied: showCopied, bubbleLines: 2)
                     .opacity(0.5)
             }
             if !p.images.isEmpty {
@@ -823,7 +866,7 @@ var orchSnapDiffOpen = false
 /// or a new block re-lays-out only the rows whose block changed.
 private struct ChatBlockRow: View, Equatable {
     static func == (a: ChatBlockRow, b: ChatBlockRow) -> Bool {
-        a.block == b.block && a.proseLineLimit == b.proseLineLimit && a.expanded == b.expanded && a.caret == b.caret && a.plain == b.plain && a.askOpen == b.askOpen
+        a.block == b.block && a.proseLineLimit == b.proseLineLimit && a.expanded == b.expanded && a.caret == b.caret && a.plain == b.plain && a.askOpen == b.askOpen && a.bubbleLines == b.bubbleLines
     }
 
     let block: ChatBlock
@@ -837,6 +880,8 @@ private struct ChatBlockRow: View, Equatable {
     /// Finished AskUserQuestion row: opened by the user (kept in the store).
     var askOpen = false
     var onAskToggle: () -> Void = {}
+    /// Expanded user bubble line cap (0 = all): pending rows stay ~2 lines so a long paste doesn't take over the chat.
+    var bubbleLines = 0
     @State private var folded = false
     #if ORCH_SNAPSHOT
     @State private var diffOpen = orchSnapDiffOpen // open chat: "▸ diff" shows the same card inline
@@ -870,7 +915,7 @@ private struct ChatBlockRow: View, Equatable {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
                 OrchestratorSelectableText(block.text ?? "", font: NSFont.systemFont(ofSize: 12), color: NSColor(OT.C.text2),
-                                           onClick: onClick, onCopied: onCopied)
+                                           maxLines: bubbleLines, lineBreak: bubbleLines > 0 ? .byTruncatingTail : .byWordWrapping, onClick: onClick, onCopied: onCopied)
                     .padding(.vertical, 6).padding(.horizontal, 10)
                     .background(OT.C.raised, in: UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12, bottomTrailingRadius: 4, topTrailingRadius: 12))
                     .containerRelativeFrame(.horizontal, alignment: .trailing) { w, _ in w * 0.8 }

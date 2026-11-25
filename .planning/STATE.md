@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-10-14)
 Phase: 9
 Plan: Not started
 Status: Milestone complete
-Last activity: 2026-10-16 - Completed quick task 261016-e2u: expand without midway stall (jump gate met, 20 ms frame gate not)
+Last activity: 2026-11-25 - Completed quick task 261125-lve: sent messages confirmed, re-sent once, or shown failed
 
 Progress: [██████████] 100%
 
@@ -142,3 +142,4 @@ Resume file: None
 | 261118-j8v | Clive audit (report only): ~45 ranked findings with a top 10 (chat block drop/order, mid-turn send vanishing, lock/sleep/multi-display panel state, collapse/drop auto-close, stale deploy wing, 2 s full-state SSE) and serve-side items for the orchestrator | 2026-11-18 | .planning/quick/261118-j8v-clive-audit |
 | 261118-jlm | Chat never loses, reorders or drops messages: late full fetch keeps newer blocks, gap fills merge by position, mid-turn sends wait for turn end, running:false keeps history and resyncs (audit B1-B4) | 2026-11-18 | .planning/quick/261118-jlm-chat-never-loses-messages |
 | 261118-jlt | Notch opens/closes predictably (audit A1-A4): lock/sleep/display change closes and resyncs panels, back-from-expanded hold, per-screen close, chat-box drops keep it open | 2026-11-18 | .planning/quick/261118-jlt-notch-open-close-fixes |
+| 261125-lve | Sent chat messages are confirmed (placeholder/merged-line tolerant), re-sent once, or shown failed; reconcile on a 2 s loop; /clear drops old sent rows; pending bubbles 2 lines | 2026-11-25 | .planning/quick/261125-lve-sent-messages-confirmed-or-resent |
