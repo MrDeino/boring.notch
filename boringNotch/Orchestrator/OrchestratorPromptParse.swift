@@ -14,7 +14,8 @@ func detectPrompt(screen: String) -> [PromptOption] {
 /// option run sits and which option carries the ❯ pointer.
 // ponytail: bottom-window heuristic: the last option must be within the last 4 non-blank lines
 // and be followed by the "Esc to cancel" footer; retune if Claude Code adds more footer lines.
-private func scanPrompt(_ screen: String, window: Int) -> (lines: [String], options: [PromptOption], indices: [Int], marked: Int?, gaps: Set<Int>)? {
+// preview: options carry `preview` (Claude Code draws the box right of the options and below the last one).
+private func scanPrompt(_ screen: String, window: Int) -> (lines: [String], options: [PromptOption], indices: [Int], marked: Int?, gaps: Set<Int>, preview: Bool)? {
     let line = #/^[ \u{a0}]*(❯[ \u{a0}]*)?(\d+)\.[ \u{a0}]+(.+)$/#
     let trim = CharacterSet(charactersIn: " \u{a0}\t\r│")
     // gaps: indices of kept lines that follow a blank line (the question's paragraph breaks).
@@ -36,25 +37,32 @@ private func scanPrompt(_ screen: String, window: Int) -> (lines: [String], opti
     var bestIdx: [Int] = []
     var bestMarked: Int?
     var bestEnd = -1
+    var runPreview = false, bestPreview = false
+    let previewCol = #/[ \u{a0}]{2,}[│┌└├].*$/#
     for (i, s) in lines.enumerated() {
         guard let m = try? line.wholeMatch(in: s), let n = Int(m.2), n <= 9 else {
             if let m = try? line.wholeMatch(in: s), let n = Int(m.2), n > 9 { run = []; runIdx = []; markedNo = nil }
             continue
         }
-        if n == 1 { run = []; runIdx = []; markedNo = nil }
+        if n == 1 { run = []; runIdx = []; markedNo = nil; runPreview = false }
         guard n == run.count + 1 else { run = []; runIdx = []; markedNo = nil; continue }
-        run.append(PromptOption(number: n, label: String(m.3).trimmingCharacters(in: trim)))
+        var label = String(m.3)
+        if label.firstMatch(of: previewCol) != nil { label = label.replacing(previewCol, with: ""); runPreview = true }
+        run.append(PromptOption(number: n, label: label.trimmingCharacters(in: trim)))
         runIdx.append(i)
         if m.1 != nil { markedNo = n }
-        if run.count >= 2 && markedNo != nil { best = run; bestIdx = runIdx; bestMarked = markedNo; bestEnd = i }
+        if run.count >= 2 && markedNo != nil { best = run; bestIdx = runIdx; bestMarked = markedNo; bestEnd = i; bestPreview = runPreview }
     }
+    let preview = bestPreview
     // Live prompts end with an "Esc to cancel" footer; a numbered draft in the input box has none.
     // The question review step has no footer; its "Ready to submit" line stands in.
     // The footer wraps onto a second line when it grows (typing in a free-text option adds "ctrl+g to edit in Vim"): match the joined text.
     let footer = lines.dropFirst(bestEnd + 1).joined(separator: " ").localizedCaseInsensitiveContains("esc to cancel")
         || lines.contains { $0 == "Ready to submit your answers?" }
-    guard bestEnd >= 0 && bestEnd >= lines.count - 4 && footer else { return nil }
-    return (lines, best, bestIdx, bestMarked, gaps)
+    // A preview box runs on below the last option (plus its "Notes:" line); no input box (❯ line) may sit in between.
+    let near = bestEnd >= lines.count - 4 || preview && !lines.dropFirst(bestEnd + 1).contains { $0.hasPrefix("❯") }
+    guard bestEnd >= 0 && near && footer else { return nil }
+    return (lines, best, bestIdx, bestMarked, gaps, preview)
 }
 
 /// Observed in Claude Code 2.1.299: Shift-Tab (BTab) moves to the previous question chip, ticks kept,
@@ -154,7 +162,7 @@ func detectPromptCard(screen: String) -> PromptCard? {
             if !it.label.hasPrefix("Type something") { it.checked = m.1 != " " }
         }
         if it.label.hasPrefix("Type something") { it.role = .freeText } else if it.label == "Chat about this" { it.role = .chat }
-        if kind == .question && it.role == .normal {
+        if kind == .question && it.role == .normal && !sc.preview { // preview: the lines under an option are the box, not a description
             let end = k + 1 < sc.indices.count ? sc.indices[k + 1] : lines.count
             let d = lines[(sc.indices[k] + 1)..<end].prefix { !isChrome($0) }
             it.detail = d.isEmpty ? nil : d.joined(separator: " ")

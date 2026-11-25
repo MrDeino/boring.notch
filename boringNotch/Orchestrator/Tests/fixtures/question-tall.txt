@@ -1,0 +1,30 @@
+│ Line 25 of the brief: ship the thing carefully.
+│ Line 26 of the brief: ship the thing carefully.
+│ Line 27 of the brief: ship the thing carefully.
+│ Line 28 of the brief: ship the thing carefully.
+│ Line 29 of the brief: ship the thing carefully.
+│ Line 30 of the brief: ship the thing carefully.
+│ Line 31 of the brief: ship the thing carefully.
+│ Line 32 of the brief: ship the thing carefully.
+│ Line 33 of the brief: ship the thing carefully.
+│ Line 34 of the brief: ship the thing carefully.
+│ Line 35 of the brief: ship the thing carefully.
+│ Line 36 of the brief: ship the thing carefully.
+│ Line 37 of the brief: ship the thing carefully.
+│ Line 38 of the brief: ship the thing carefully.
+│ Line 39 of the brief: ship the thing carefully.
+│ Line 40 of the brief: ship the thing carefully.
+│ Line 41 of the brief: ship the thing carefully.
+│ Line 42 of the brief: ship the thing care…
+
+❯ 1. Dispatch
+     start the run now
+  2. Edit brief
+     change it first
+  3. Cancel
+     do nothing
+  4. Type something.
+────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+ ↑ 26 more lines
+Enter to select · ↑/↓ to navigate · Esc to cancel

@@ -394,10 +394,23 @@ func nextLiveReply(previous: String?, screen: String, blocks: [ChatBlock], worki
 /// Transcript text is untrusted: inline markdown only, links stripped (T-05-01/02). The size cap only bounds a hostile
 /// payload; real messages run past 2000 chars (one did, and lost its last line), and a cut ends in "…" so it shows.
 let proseCharCap = 20_000
+/// Like the terminal: fenced code shows as monospace without its ``` lines, `# Heading` lines show bold.
 func proseAttributed(_ s: String) -> AttributedString {
     let plain = s.count > proseCharCap ? s.prefix(proseCharCap) + "…" : s
-    var a = (try? AttributedString(markdown: plain, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-        ?? AttributedString(plain)
+    var a = AttributedString(), chunk: [String] = [], code = false
+    func flush() {
+        guard !chunk.isEmpty else { return }
+        let t = chunk.joined(separator: "\n")
+        if !a.characters.isEmpty { a += AttributedString("\n") }
+        if code { var c = AttributedString(t); c.inlinePresentationIntent = .code; a += c }
+        else { a += (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t) }
+        chunk = []
+    }
+    for line in plain.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+        if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { flush(); code.toggle(); continue }
+        if !code, let m = line.wholeMatch(of: #/#{1,6} +(.+)/#) { chunk.append("**\(m.1)**") } else { chunk.append(line) }
+    }
+    flush()
     for run in a.runs { a[run.range].link = nil }
     return a
 }
@@ -425,6 +438,86 @@ func diffRows(_ hunks: [ChatDiffHunk]) -> [DiffRow] {
         }
     }
     return rows
+}
+
+// MARK: - Terminal-style tool activity
+
+/// A transcript row: one block, or a run of consecutive tool calls shown as one activity block.
+enum ChatItem: Equatable, Identifiable {
+    case block(ChatBlock)
+    case tools([ChatBlock])
+    var id: String {
+        switch self {
+        case .block(let b): return b.id
+        case .tools(let t): return "tools-" + (t.first?.id ?? "")
+        }
+    }
+}
+
+/// Blocks in order with consecutive tool calls grouped. AskUserQuestion stays its own row: a question is never folded away.
+func chatItems(_ blocks: [ChatBlock]) -> [ChatItem] {
+    var out: [ChatItem] = []
+    for b in blocks {
+        let fold = b.kind == .tool && b.name != "AskUserQuestion"
+        if fold, case .tools(let t)? = out.last { out[out.count - 1] = .tools(t + [b]) } else { out.append(fold ? .tools([b]) : .block(b)) }
+    }
+    return out
+}
+
+/// serve's target without its " (+N lines)" tail.
+private func shortTarget(_ b: ChatBlock) -> String {
+    toolTargetDisplay(name: b.name, target: b.target).replacing(#/ \(\+\d+ lines?\)$/#, with: "")
+}
+
+/// The live block's heading, present tense like the terminal's: what the newest call is doing, "Thinking…" once it returned.
+func activityHeading(_ tools: [ChatBlock], waiting: Bool = false) -> String {
+    if waiting { return "Waiting for your answer…" }
+    guard let t = tools.last, t.result == nil else { return "Thinking…" }
+    let x = shortTarget(t), name = t.name ?? ""
+    func on(_ verb: String, _ fallback: String) -> String { verb + " " + (x.isEmpty ? fallback : x) + "…" }
+    switch name {
+    case "Read", "NotebookRead": return on("Reading", "a file")
+    case "Edit", "MultiEdit", "NotebookEdit": return on("Editing", "a file")
+    case "Write": return on("Writing", "a file")
+    case "Bash": return on("Running", "a command")
+    case "Grep", "Glob": return on("Searching for", "files")
+    case "WebSearch": return on("Searching the web for", "it")
+    case "WebFetch": return on("Fetching", "a page")
+    case "Task", "Agent": return on("Running agent:", "a task")
+    case "Skill": return on("Running skill", "a skill")
+    case "TodoWrite": return "Updating the todo list…"
+    default:
+        if name.hasPrefix("mcp__") { return "Calling " + (name.split(separator: "_").last.map(String.init) ?? name) + "…" }
+        return "Running " + (name.isEmpty ? "a tool" : name) + "…"
+    }
+}
+
+/// One call as the terminal prints it: "Read(orch.js)", plus its one-line result ("⎿ 120 lines") once back.
+func activityLine(_ b: ChatBlock) -> (call: String, result: String?) {
+    let x = shortTarget(b)
+    let call = (b.name ?? "Tool") + (x.isEmpty ? "" : "(\(x))")
+    let r = b.added.map { "+\($0) −\(b.removed ?? 0)" } ?? toolResultDisplay(name: b.name, result: b.result, added: b.added)
+    return (call, r)
+}
+
+/// The collapsed block's one line, terminal-like: "Read 3 files, ran 2 commands · 1 failed".
+func activitySummary(_ tools: [ChatBlock]) -> String {
+    let kinds: [(names: Set<String>, verb: String, one: String, many: String)] = [
+        (["Read", "NotebookRead"], "read", "file", "files"), (["Edit", "MultiEdit", "Write", "NotebookEdit"], "edited", "file", "files"),
+        (["Bash"], "ran", "command", "commands"), (["Grep", "Glob"], "searched", "pattern", "patterns"),
+        (["WebSearch", "WebFetch"], "fetched", "page", "pages"), (["Task", "Agent"], "ran", "agent", "agents"),
+    ]
+    var counts: [(k: Int, n: Int)] = [], other = 0
+    for t in tools {
+        guard let k = kinds.firstIndex(where: { $0.names.contains(t.name ?? "") }) else { other += 1; continue }
+        if let i = counts.firstIndex(where: { $0.k == k }) { counts[i].n += 1 } else { counts.append((k, 1)) }
+    }
+    var parts = counts.map { "\(kinds[$0.k].verb) \($0.n) \($0.n == 1 ? kinds[$0.k].one : kinds[$0.k].many)" }
+    if other > 0 { parts.append("used \(other) \(parts.isEmpty ? "" : "other ")\(other == 1 ? "tool" : "tools")") }
+    var s = parts.joined(separator: ", ")
+    s = s.prefix(1).uppercased() + s.dropFirst()
+    let failed = tools.filter { toolResultIsError($0.result) }.count
+    return failed > 0 ? s + " · \(failed) failed" : s
 }
 
 // MARK: - Optimistic sends
