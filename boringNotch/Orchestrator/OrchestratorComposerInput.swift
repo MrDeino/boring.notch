@@ -1,4 +1,39 @@
 import SwiftUI
+import os
+
+/// A click into a text field of a notch panel that can't become key lets the field take first responder, after which
+/// AppKit ignores makeKey and activation for that panel: the box looked focused, lost it 600 ms later (the composer's
+/// give-up) and typing went to the other app until the notch was reopened. The panel's sendEvent lets such a click key
+/// the panel itself (canBecomeKey reads `window` for the click); the field's owner then opens its session as before.
+@MainActor
+enum OrchestratorClickKey {
+    nonisolated(unsafe) static var window: NSWindow?
+    #if DEBUG
+    private static let log = Logger(subsystem: "boringnotch.orch", category: "key")
+    #endif
+
+    static func deliver(_ e: NSEvent, to w: NSWindow, willKey: () -> Void = {}, send: (NSEvent) -> Void) {
+        guard e.type == .leftMouseDown, !w.isKeyWindow, let root = w.contentView, editableText(at: e.locationInWindow, in: root) else { return send(e) }
+        #if DEBUG
+        log.debug("click into a text field: the click keys the panel (app active: \(NSApp.isActive))")
+        #endif
+        willKey()
+        window = w
+        defer { window = nil } // the field's mouse-down tracking ends with the mouse-up, inside send
+        send(e)
+    }
+
+    /// An editable, visible text field or text view under `p` (window coordinates). SwiftUI hit-tests to its hosting
+    /// view, so the AppKit field is found by frame.
+    static func editableText(at p: NSPoint, in v: NSView) -> Bool {
+        v.subviews.contains { s in
+            guard !s.isHidden, s.alphaValue > 0 else { return false }
+            if (s as? NSTextField)?.isEditable == true || (s as? NSTextView)?.isEditable == true,
+               s.bounds.contains(s.convert(p, from: nil)) { return true }
+            return editableText(at: p, in: s)
+        }
+    }
+}
 
 /// Where a keystroke landed, for type-to-focus.
 struct ComposerKeyContext {

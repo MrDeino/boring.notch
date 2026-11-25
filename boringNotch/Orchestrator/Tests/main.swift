@@ -128,4 +128,5 @@ if ProcessInfo.processInfo.environment["ORCH_RETRY_MOCK"] != nil { await runQuic
 if ProcessInfo.processInfo.environment["ORCH_DEPLOY_MOCK"] != nil { await runQuickDeployMock() }
 runQuickMe4SelectionTest()
 runQuickGrowTest()
+runQuickFocusTest()
 print("OK")
