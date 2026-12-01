@@ -381,6 +381,10 @@ struct DeployRow: View {
             if let e = deployElapsed(deploy, now: now) {
                 Text(verbatim: formatElapsed(e)).font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(OT.C.text4)
             }
+            Button { Task { await OrchestratorManager.shared.dismissDeploy(deploy) } } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(OT.C.text4).frame(width: 14, height: 14).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("Dismiss").accessibilityLabel("Dismiss deploy")
         }
         .lineLimit(1)
         .padding(.horizontal, 8).frame(height: 20)

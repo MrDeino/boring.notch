@@ -277,6 +277,8 @@ enum OrchestratorPost: Equatable {
     case notes(String)
     /// POST /api/chat/image: raw PNG body.
     case image(Data)
+    /// POST /api/deploys/dismiss {project}: serve drops that project's deploy from `deploys`.
+    case dismissDeploy(String)
 
     static let allowedKeys: Set<String> = ["Enter", "Escape", "Up", "Down", "Left", "Right", "Tab", "BTab", "C-u", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
 
@@ -313,6 +315,9 @@ enum OrchestratorPost: Equatable {
         case .start: path = "api/chat/start"; body = [:]
         case .stop: path = "api/chat/stop"; body = [:]
         case .restart(let f): path = "api/chat/restart"; body = [:]; force = f
+        case .dismissDeploy(let p):
+            guard !p.isEmpty else { return nil }
+            path = "api/deploys/dismiss"; body = ["project": p]
         case .notes, .image: return nil
         }
         var r = URLRequest(url: base.appendingPathComponent(path))

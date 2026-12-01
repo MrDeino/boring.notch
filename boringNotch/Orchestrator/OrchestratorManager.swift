@@ -298,8 +298,8 @@ final class OrchestratorManager: ObservableObject {
                             if first, since != nil, !reset { await store.ingestSince(running: running, blocks: blocks, base: Self.baseURL, session: self.session) }
                             else { store.ingestBlocks(running: running, blocks: blocks, reset: reset || first) }
                             first = false
-                        case .deploys(let list): if self.deploys != list { self.deploys = list }
-                        case .deploy(let d): self.upsertDeploy(d)
+                        case .deploys(let l): let list = deploysHiding(l, hidden: self.dismissing); if self.deploys != list { self.deploys = list }
+                        case .deploy(let d): if !self.dismissing.contains(d.project) { self.upsertDeploy(d) }
                         case .background(let list): self.setBackground(list)
                         case .backgroundOne(let t): self.setBackground(bgUpserting(self.bgTasks, t))
                         case .approval(let a): self.applySeq += 1; self.applyApproval(a) // joins the sequence so an older poll cannot overwrite it
@@ -382,6 +382,18 @@ final class OrchestratorManager: ObservableObject {
         setBackground(l)
     }
 
+    /// Projects whose deploy banner was just cleared and whose POST is still out.
+    private var dismissing: Set<String> = []
+
+    /// The banner goes at once; if serve doesn't confirm (anything but 200) it comes back.
+    func dismissDeploy(_ d: Deploy) async {
+        dismissing.insert(d.project)
+        deploys.removeAll { $0.project == d.project }
+        let code = await postCode(.dismissDeploy(d.project))
+        dismissing.remove(d.project)
+        if code == 200 { await refresh(fresh: true) } else { deploys = deploysRestoring(d, into: deploys) }
+    }
+
     private func upsertDeploy(_ d: Deploy) {
         var l = deploys
         if let i = l.firstIndex(where: { $0.project == d.project }) { l[i] = d } else { l.append(d) }
@@ -389,7 +401,7 @@ final class OrchestratorManager: ObservableObject {
     }
 
     private func applyState(_ st: StateResponse) {
-        if let ds = st.deploys, deploys != ds { deploys = ds } // before `offline` clears, so the wings never see a reconnect with stale deploys
+        if let ds = st.deploys.map({ deploysHiding($0, hidden: dismissing) }), deploys != ds { deploys = ds } // before `offline` clears, so the wings never see a reconnect with stale deploys
         markReachable()
         let rs = st.runs ?? []
         if runs != rs { runs = rs }
