@@ -60,9 +60,11 @@ struct OrchestratorApproval: Decodable, Equatable {
     let command: String?
     let description: String?
     let at: String?
-    private enum CodingKeys: String, CodingKey { case id, tool, command, description, at }
-    init(id: String, tool: String?, command: String?, description: String?, at: String?) {
-        self.id = id; self.tool = tool; self.command = command; self.description = description; self.at = at
+    /// AskUserQuestion only; nil on other tools and older serve.
+    let questions: [AskQuestion]?
+    private enum CodingKeys: String, CodingKey { case id, tool, command, description, at, questions }
+    init(id: String, tool: String?, command: String?, description: String?, at: String?, questions: [AskQuestion]? = nil) {
+        self.id = id; self.tool = tool; self.command = command; self.description = description; self.at = at; self.questions = questions
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -71,6 +73,7 @@ struct OrchestratorApproval: Decodable, Equatable {
         command = try? c.decodeIfPresent(String.self, forKey: .command)
         description = try? c.decodeIfPresent(String.self, forKey: .description)
         at = try? c.decodeIfPresent(String.self, forKey: .at)
+        questions = (try? c.decodeIfPresent([LossyAsk<AskQuestion>].self, forKey: .questions))?.compactMap(\.value)
     }
 }
 
