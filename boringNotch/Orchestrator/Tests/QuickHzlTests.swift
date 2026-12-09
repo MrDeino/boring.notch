@@ -128,4 +128,18 @@ func runQuickHzlTests() {
     precondition(pendingQuestions(approval: nil, blocks: [done]) == nil)
     let bash = try! JSONDecoder().decode(OrchestratorApproval.self, from: Data(#"{"id":"b","tool":"Bash"}"#.utf8))
     precondition(bash.questions == nil && pendingQuestions(approval: bash, blocks: [open]) == nil)
+
+    // Live row: quote bar and table drawing left out, the paragraphs around them kept.
+    let user = blk(#"{"id":"u","kind":"user","text":"about fruit"}"#)
+    let row = screenLiveReply(screen: fixture("c340-stream"), blocks: [user])!.text
+    precondition(row.hasPrefix("Apples are one of the most") && row.contains("\n\nA quoted line about pears\n\n") && row.contains("Fruit has been part of human diets"))
+    precondition(!row.contains("▎") && !row.unicodeScalars.contains { (0x2500...0x257F).contains($0.value) })
+    precondition(!row.contains("banana"))
+    // The reply is in the transcript and the turn is over: the row goes, even where it doesn't match the screen text.
+    let reply = blk(#"{"id":"p","kind":"prose","text":"The final reply, worded differently."}"#)
+    precondition(nextLiveReply(previous: row, screen: fixture("c340-idle"), blocks: [user, reply], working: false) == nil)
+    precondition(nextLiveReply(previous: row, screen: fixture("c340-idle"), blocks: [user, reply], working: true) != nil)
+    // Reply not in yet (the turn's last block is a tool): nothing is lost.
+    let tool = blk(#"{"id":"t","kind":"tool","name":"Read","target":"a","result":"ok"}"#)
+    precondition(nextLiveReply(previous: row, screen: fixture("c340-stream"), blocks: [user, tool], working: false) != nil)
 }

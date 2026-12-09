@@ -241,10 +241,13 @@ func screenLines(_ screen: String) -> [String] {
 }
 
 /// One screen element's lines as text: soft wraps (line filled to the terminal width) re-joined, blank lines kept as paragraph breaks.
+/// Drawing is left out: box-drawn table lines are skipped and the ▎ quote bar stripped (the transcript block has the real text).
 private func rejoinElement(_ els: ArraySlice<String>, width: Int, firstIsMark: Bool) -> String {
     var text = "", prevLen = 0
     for (i, l) in els.enumerated() {
-        let body = i == 0 && firstIsMark ? String(l.dropFirst(2)) : String(l.drop { $0 == " " })
+        var body = i == 0 && firstIsMark ? String(l.dropFirst(2)) : String(l.drop { $0 == " " })
+        if let u = body.unicodeScalars.first, (0x2500...0x257F).contains(u.value) { continue }
+        if body.hasPrefix("▎") { body = String(body.dropFirst().drop { $0 == " " }) }
         if body.isEmpty { if !text.isEmpty, !text.hasSuffix("\n\n") { text += "\n\n" }; prevLen = 0; continue }
         let word = body.prefix { $0 != " " }.count
         if !text.isEmpty && !text.hasSuffix("\n\n") { text += prevLen + 1 + word > width - 1 ? " " : "\n" }
@@ -281,13 +284,6 @@ func proseHeld(_ part: String, in blocks: [ChatBlock]) -> Bool {
 func heldLeadIn(screen: String, blocks: [ChatBlock]) -> String? {
     guard let lead = screenLeadIn(screen: screen) else { return nil }
     return lead.components(separatedBy: "\n\n").allSatisfy({ proseHeld($0, in: blocks) }) ? nil : lead
-}
-
-/// Claude Code's footer says "esc to interrupt" for as long as a turn runs. Its spinner line is hidden while text streams,
-/// so the spinner (and serve's `live`, read off it) alone take a turn writing a long reply for over (quick fli: the 3 s
-/// end-of-turn grace then dropped the text that leads in to a question, and it stayed ignored while the question was up).
-func screenBusy(_ screen: String) -> Bool {
-    screen.split(separator: "\n").filter { !$0.allSatisfy(\.isWhitespace) }.suffix(8).contains { $0.contains("esc to interrupt") }
 }
 
 /// What Claude wrote this turn before the question on screen: the turn's transcript prose, then the text the transcript
@@ -404,7 +400,8 @@ func nextLiveReply(previous: String?, screen: String, blocks: [ChatBlock], worki
         let cur = paragraphs(lead)
         return result(carriedOver(prev, before: cur) + cur)
     }
-    if !working && previous == nil { return nil }
+    // Turn over and its reply is in the transcript: the row goes, even where the screen drew it differently (tables).
+    if !working && (previous == nil || blocks.last?.kind == .prose) { return nil }
     // Nothing on screen (a card just closed, the text scrolled off) but the transcript lacks it: keep the row, never lose text.
     guard let r = screenLiveReply(screen: screen, blocks: blocks) else { return result(prev) }
     let cur = paragraphs(r.text)

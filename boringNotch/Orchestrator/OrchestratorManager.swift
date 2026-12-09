@@ -465,13 +465,14 @@ final class OrchestratorManager: ObservableObject {
 
     /// Recomputes the live reply from the current screen and transcript (called after either changes).
     func updateLiveReply() {
-        let working = (chatLive ?? (liveStatus != nil)) || screenBusy(screen) // spinner hidden while text streams (quick fli)
+        let working = chatLive ?? (liveStatus != nil)
         let blocks = OrchestratorTranscriptStore.shared.blocks
         let turn = blocks.last { $0.kind == .user }?.id
         if turn != liveIgnoredTurn { liveIgnored = []; liveIgnoredTurn = turn }
         OrchestratorTranscriptStore.shared.noteTurn(live: working || prompt != nil)
         let next = nextLiveReply(previous: liveReply, screen: screen, blocks: blocks, working: working, cardUp: prompt != nil, ignore: liveIgnored)
-        if liveReply != next { liveReply = next }
+        // Text still arriving restarts the end-of-turn grace: serve reads `live` off the spinner, which is hidden while text streams.
+        if liveReply != next { liveReply = next; liveEnd?.cancel(); liveEnd = nil }
         if !liveEndDue(working: working, hasRow: liveReply != nil, cardUp: prompt != nil, screen: screen) { liveEnd?.cancel(); liveEnd = nil }
         else if liveEnd == nil {
             // Turn over but its block never matched the screen text: drop the row after a grace.
@@ -479,7 +480,7 @@ final class OrchestratorManager: ObservableObject {
                 try? await Task.sleep(for: .seconds(3))
                 guard !Task.isCancelled, let self else { return }
                 self.liveEnd = nil
-                if liveEndDue(working: (self.chatLive ?? (self.liveStatus != nil)) || screenBusy(self.screen), hasRow: true, cardUp: self.prompt != nil, screen: self.screen) {
+                if liveEndDue(working: self.chatLive ?? (self.liveStatus != nil), hasRow: true, cardUp: self.prompt != nil, screen: self.screen) {
                     if let r = self.liveReply { self.liveIgnored.formUnion(liveKeys(r)) } // the screen still shows it: don't bring it back
                     self.liveReply = nil
                 }

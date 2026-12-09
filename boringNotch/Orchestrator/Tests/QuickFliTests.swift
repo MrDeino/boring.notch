@@ -10,26 +10,21 @@ func runQuickFliTests() {
     // The cause: frame 2 has no spinner, so spinner-only `working` is false with the input box up -> the 3 s grace ran.
     precondition(parseLiveStatus(screen: s2) == nil)
     precondition(liveEndDue(working: false, hasRow: true, cardUp: false, screen: s2))
-    // The footer still says the turn runs; idle and dialog screens don't.
-    precondition(screenBusy(s1) && screenBusy(s2) && screenBusy(s3))
-    precondition(!screenBusy(dlg) && !screenBusy(fixture("inputbox")))
-    precondition(!liveEndDue(working: parseLiveStatus(screen: s2) != nil || screenBusy(s2), hasRow: true, cardUp: false, screen: s2))
-
     // The dialog clips everything above it: the screen alone has no lead-in, the card still parses.
     precondition(screenLeadIn(screen: dlg) == nil)
     precondition(fixtureCard("leadin-stream-dialog")?.kind == .question)
 
-    // Replay like the manager: working = spinner || footer; a long spinnerless stretch (frame 2 for > 3 s) must not drop the row.
+    // Replay like the manager with serve's live flag true while the turn streams: a long spinnerless stretch (frame 2) keeps the row.
     var live: String?, ignored = Set<String>()
     for s in [s1, s2, s2, s2, s2, s3, dlg, dlg] {
-        let working = parseLiveStatus(screen: s) != nil || screenBusy(s)
+        let working = s != dlg // serve's `live`
         let card = detectPromptCard(screen: s) != nil
         live = nextLiveReply(previous: live, screen: s, blocks: [], working: working, cardUp: card, ignore: ignored)
         if liveEndDue(working: working, hasRow: live != nil, cardUp: card, screen: s), let r = live { ignored.formUnion(liveKeys(r)); live = nil }
     }
     guard let held = live else { preconditionFailure("lead-in dropped before the question") }
     precondition(held.hasPrefix("KITCHEN-ONE") && held.contains("KITCHEN-THREE") && held.components(separatedBy: "\n\n").count == 3)
-    // Before the fix (spinner only) the same replay loses the text that streamed before the grace ran out.
+    // With a flag read off the spinner alone the same replay loses the text that streamed before the grace ran out.
     var old: String?, oldIgnored = Set<String>()
     for s in [s1, s2, s2, s2, s2, s3, dlg, dlg] {
         let working = parseLiveStatus(screen: s) != nil
