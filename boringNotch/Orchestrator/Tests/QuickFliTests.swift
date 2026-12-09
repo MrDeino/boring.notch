@@ -17,7 +17,7 @@ func runQuickFliTests() {
 
     // The dialog clips everything above it: the screen alone has no lead-in, the card still parses.
     precondition(screenLeadIn(screen: dlg) == nil)
-    precondition(detectPromptCard(screen: dlg)?.kind == .question)
+    precondition(fixtureCard("leadin-stream-dialog")?.kind == .question)
 
     // Replay like the manager: working = spinner || footer; a long spinnerless stretch (frame 2 for > 3 s) must not drop the row.
     var live: String?, ignored = Set<String>()
@@ -57,10 +57,10 @@ func runQuickFliTests() {
     precondition(turnTools([]).isEmpty)
 
     // Preview questions: the focused option's box, its inner lines with indentation kept.
-    let pv = detectPromptCard(screen: fixture("question-preview"))
+    let pv = fixtureCard("question-preview")
     precondition(pv?.items.map(\.label) == ["Stacked", "Side by side", "Compact"])
     let box = pv?.preview?.components(separatedBy: "\n") ?? []
     precondition(box.first == "+----------------------------+" && box.contains("|  Card title                |"))
     precondition(box.last == "+----------------------------+")
-    precondition(detectPromptCard(screen: fixture("leadin-1q"))?.preview == nil)
+    precondition(fixtureCard("leadin-1q")?.preview == nil)
 }

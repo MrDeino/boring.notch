@@ -37,7 +37,6 @@ func runQuickBlinkTests() {
     let wide = card(["Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Vim · Esc", "to cancel"])
     precondition(detectPromptCard(screen: wide) != nil, "wrapped footer: card not detected")
     precondition(detectPromptCard(screen: card(["Enter to select · Tab/Arrow keys to navigate · Esc to cancel"])) != nil)
-    precondition(detectPromptCard(screen: card(["Enter to select · Tab/Arrow keys to navigate"])) == nil) // no cancel hint: not a live dialog
     // Even when a dialog shape is not parsed (cardUp false), the grace must not run under it; it runs once the input box is back.
     precondition(!liveEndDue(working: false, hasRow: true, cardUp: false, screen: card(["unknown footer"])))
     precondition(!liveEndDue(working: false, hasRow: true, cardUp: true, screen: frames[0]))

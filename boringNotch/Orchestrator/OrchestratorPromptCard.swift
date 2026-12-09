@@ -164,12 +164,12 @@ final class PromptCardController: ObservableObject {
         return false
     }
 
-    /// Multi-select has no Submit key: Tab is "done, next" (and from the last question lands on the review step).
-    func next(displayed: PromptCard) { answer(["Tab"], pressed: -1, displayed: displayed) }
+    /// Multi-select has no Submit key: see nextKeys (from the last of several questions it lands on the submit step).
+    func next(displayed: PromptCard) { answer(nextKeys(displayed), pressed: -1, displayed: displayed) }
 
     /// d chips ahead = d x Tab, d chips back = d x BTab (see tabKeys).
     func goTab(_ k: Int, displayed: PromptCard) {
-        guard let cur = displayed.currentTab, let keys = tabKeys(from: cur, to: k, review: displayed.review) else { return }
+        guard let keys = chipKeys(displayed, to: k) else { return }
         answer(keys, pressed: nil, displayed: displayed)
     }
 
@@ -288,8 +288,9 @@ final class PromptCardController: ObservableObject {
         submitting = true
         busy = true
         let id = promptIdentity(displayed)
-        // Typing an answer to one of several questions only moves to the next one: the card stays up then.
-        let hides = hidesOnAnswer(displayed, keys: [])
+        // Typing an answer to one of several questions only moves to the next one, and on a multi-select it only fills
+        // the row (the ❯ drops to Next/Submit): the card stays up then.
+        let hides = !displayed.multiSelect && hidesOnAnswer(displayed, keys: [])
         if hides { withAnimation(spring) { dismissed = id } }
         Task {
             defer { submitting = false }
@@ -305,9 +306,9 @@ final class PromptCardController: ObservableObject {
                 current = await stillCurrent(displayed)
             }
             guard current else { restore(note: nil); return }
-            // The row is an inline input: its number moves the ❯ onto it, the screen is otherwise the same. Pressing it while
-            // the ❯ already sits there would type the digit into the field.
-            if !freeTextFocused(m.prompt, number: ft.number) { _ = await m.pressKeys([String(ft.number)]) }
+            // The row is an inline input: move the ❯ onto it (freeTextKeys), the screen is otherwise the same. Pressing its
+            // number while the ❯ already sits there would type the digit into the field.
+            if !freeTextFocused(m.prompt, number: ft.number) { _ = await m.pressKeys(freeTextKeys(m.prompt ?? displayed, number: ft.number)) }
             try? await Task.sleep(for: .milliseconds(350))
             // Only type once the field has the cursor; if the press was dropped, digits and Enter would answer the list.
             var landed = false
@@ -326,7 +327,7 @@ final class PromptCardController: ObservableObject {
             for _ in 0..<8 {
                 try? await Task.sleep(for: .milliseconds(250))
                 await m.refresh(fresh: true)
-                if !m.stale, m.prompt.map(promptIdentity) != id { moved = true; break }
+                if !m.stale, m.prompt.map(promptIdentity) != id || displayed.multiSelect && m.prompt?.highlighted != ft.number { moved = true; break }
             }
             guard moved else { restore(note: "Didn't go through"); return }
             freeText = ""
@@ -668,28 +669,13 @@ private struct QuestionCard: View {
         }
     }
 
-    /// The review step (several questions in one prompt): each question with the answer it got; Submit answers / Cancel are the
-    /// pinned options below. Falls back to the screen's text if the list didn't parse.
+    /// The submit step (several questions in one prompt): the screen's answer summary; Submit answers / Cancel are the
+    /// pinned options below.
     private var reviewList: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Review your answers").font(OT.F.title).foregroundStyle(OT.C.text)
-            if card.reviewAnswers.isEmpty, let b = card.body {
+            Text("Your answers").font(OT.F.title).foregroundStyle(OT.C.text)
+            if let b = card.body {
                 Text(verbatim: b).font(OT.F.prose).foregroundStyle(OT.C.text3).fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(Array(card.reviewAnswers.enumerated()), id: \.offset) { _, a in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(proseAttributed(a.question)).font(OT.F.ui).foregroundStyle(OT.C.text4)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(verbatim: "→").foregroundStyle(OT.C.text5)
-                        Text(verbatim: a.answer.isEmpty ? "No answer" : a.answer).foregroundStyle(a.answer.isEmpty ? OT.C.text6 : OT.C.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(OT.F.prose.weight(.medium))
-                }
-                .padding(.vertical, 7).padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(OT.C.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: OT.R.cardS))
             }
         }
     }
@@ -766,10 +752,6 @@ private struct QuestionCard: View {
                         .background(OT.C.text, in: Capsule())
                 }
                 .buttonStyle(.plain).disabled(manager.sending)
-            }
-            if let chat = card.items.first(where: { $0.role == .chat }) {
-                footPill("Chat about this", key: "\(chat.number)") { ctl.choose(chat.number, displayed: card) }
-                    .disabled(manager.sending)
             }
             footPill(nil, key: "esc") { ctl.escape(displayed: card) }
                 .disabled(manager.sending)

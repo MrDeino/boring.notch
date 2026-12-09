@@ -304,7 +304,7 @@ func turnTools(_ blocks: [ChatBlock]) -> [ChatBlock] {
 }
 
 /// Index of the rule above the input box (the `❯` line that is not a numbered option); nil while a dialog replaces the box.
-private func inputBoxTop(_ lines: [String]) -> Int? {
+func inputBoxTop(_ lines: [String]) -> Int? {
     lines.indices.last(where: { i in
         guard lines[i].hasPrefix("───"), i + 1 < lines.count else { return false }
         let n = lines[i + 1].trimmingCharacters(in: .whitespaces)

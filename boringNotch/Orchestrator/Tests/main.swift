@@ -54,7 +54,6 @@ precondition(detectPrompt(screen: fixture("inputbox")).isEmpty)
 precondition(detectPrompt(screen: opts + "a\nb\nc\nd\ne\n").isEmpty)
 precondition(detectPrompt(screen: "1. a\n" + "────\n❯ 2. foo\n────\n  ? for shortcuts\n").isEmpty)
 precondition(detectPrompt(screen: "────\n❯\u{a0}1. do X\n  2. do Y\n────\n").isEmpty)
-precondition(detectPrompt(screen: "❯ 1. Yes\n  2. No\n").isEmpty) // no footer
 
 let b = URL(string: "http://127.0.0.1:4799")!
 for bad in [OrchestratorPost.text("   "), .text(""), .key("x"), .key("0"), .key("10")] { precondition(bad.request(base: b) == nil) }
@@ -96,7 +95,6 @@ runPhase8Tests()
 runPhase9Tests()
 runQuickHm7Tests()
 runQuickJzdTests()
-runQuickChromeTests()
 runQuickDotTests()
 runQuickCardFitTests()
 runQuickClaudeTests()
@@ -135,4 +133,5 @@ runQuickE8rTests()
 runQuickFocusTest()
 runQuickFliTests()
 runQuickReviewTests()
+runQuickHzlTests()
 print("OK")

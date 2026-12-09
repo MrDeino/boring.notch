@@ -74,6 +74,17 @@ final class OrchestratorManager: ObservableObject {
         recomputeApproval()
     }
 
+    /// The card for screen `s`, a question's built from serve's data.
+    private func promptCard(screen s: String) -> PromptCard? {
+        detectPromptCard(screen: s, questions: pendingQuestions(approval: rawApproval, blocks: OrchestratorTranscriptStore.shared.blocks))
+    }
+
+    /// An approval event can land after its screen: rebuild the card with the questions it brought.
+    private func recomputePrompt() {
+        let pc = chatRunning ? promptCard(screen: screen) : nil
+        if prompt != pc { prompt = pc }
+    }
+
     private func recomputeApproval() {
         let v = chatRunning ? visibleApproval(rawApproval, ignoredId: ignoredApprovalId, until: ignoredUntil, now: Date()) : nil
         if approval != v { approval = v }
@@ -302,7 +313,7 @@ final class OrchestratorManager: ObservableObject {
                         case .deploy(let d): if !self.dismissing.contains(d.project) { self.upsertDeploy(d) }
                         case .background(let list): self.setBackground(list)
                         case .backgroundOne(let t): self.setBackground(bgUpserting(self.bgTasks, t))
-                        case .approval(let a): self.applySeq += 1; self.applyApproval(a) // joins the sequence so an older poll cannot overwrite it
+                        case .approval(let a): self.applySeq += 1; self.applyApproval(a); if a != nil { self.recomputePrompt() } // joins the sequence so an older poll cannot overwrite it
                         }
                         if !self.hasLoaded { self.hasLoaded = true }
                     }
@@ -434,13 +445,14 @@ final class OrchestratorManager: ObservableObject {
         }
         OrchestratorTranscriptStore.shared.applyScreen(r)
         let po = running ? detectPrompt(screen: s) : []
-        let pc = running ? detectPromptCard(screen: s) : nil
+        var pc = running ? promptCard(screen: s) : nil
         // Blocks first: a new card must appear with its context (Phase 8: ingest blocks before publishing a prompt).
         // While streaming, blocks arrive as events, except a chat event with a new prompt, which fetches them first.
         let newPrompt = pc != nil && pc != prompt || !po.isEmpty && po != promptOptions
         if shouldFetchBlocks(streaming: streaming, running: running, newPrompt: newPrompt, cameBack: cameBack) {
             await OrchestratorTranscriptStore.shared.refresh(base: Self.baseURL, session: session, chatRunning: running)
             guard mine == applySeq else { return } // a newer chat payload applied while we were suspended
+            if running { pc = promptCard(screen: s) } // the fetched blocks may hold the pending question
         }
         if promptOptions != po { promptOptions = po }
         if prompt != pc { prompt = pc }

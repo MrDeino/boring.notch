@@ -17,7 +17,7 @@ func runQuickR8wTests() {
     }
     precondition(OrchestratorPost.key("x").request(base: base) == nil)
 
-    let back = detectPromptCard(screen: fixture("multiq-back"))!
+    let back = fixtureCard("multiq-back")!
     precondition(back.kind == .question && back.multiSelect && back.currentTab == 0 && !back.review)
     precondition(back.tabs.map(\.label) == ["Fruit", "Color", "Size", "Submit"])
     precondition(back.items.first?.checked == true) // ticks survive going back

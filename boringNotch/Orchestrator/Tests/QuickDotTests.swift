@@ -5,7 +5,7 @@ import Foundation
 
 func runQuickDotTests() {
     let names = ["multiq3-1", "multiq3-2", "multiq3-3", "multiq3-review"]
-    let cards = names.map { detectPromptCard(screen: fixture($0))! }
+    let cards = names.map { fixtureCard($0)! }
     let heads = ["Fruit", "Color", "Size"]
     for i in 0..<3 {
         let c = cards[i]
@@ -23,9 +23,9 @@ func runQuickDotTests() {
     precondition(detectPromptCard(screen: fixture("multiq3-done")) == nil)
     precondition(detectPrompt(screen: fixture("multiq3-done")).isEmpty)
 
-    precondition(hidesOnAnswer(detectPromptCard(screen: fixture("question"))!, keys: ["1"]))
+    precondition(hidesOnAnswer(fixtureCard("question")!, keys: ["1"]))
     precondition(hidesOnAnswer(detectPromptCard(screen: fixture("permission"))!, keys: ["1"]))
-    for c in cards + [detectPromptCard(screen: fixture("multiselect-single"))!] {
+    for c in cards + [fixtureCard("multiselect-single")!] {
         precondition(!hidesOnAnswer(c, keys: ["Tab"]) && !hidesOnAnswer(c, keys: [promptBackKey]))
     }
 }

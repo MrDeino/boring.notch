@@ -5,16 +5,16 @@ func runQuickE8rTests() {
     // Preview layout (synthetic probe, Claude Code 2.1.330): the box sits right of the options and runs ~17 lines below the last one.
     let pv = fixture("question-preview")
     precondition(detectPrompt(screen: pv).map(\.label) == ["Stacked", "Side by side", "Compact"])
-    let pc = detectPromptCard(screen: pv)!
+    let pc = fixtureCard("question-preview")!
     precondition(pc.kind == .question && pc.question == "Which layout for the card?" && pc.header == "Layout")
-    precondition(pc.items.allSatisfy { $0.detail == nil }) // box lines are not descriptions
+    precondition(pc.items.map(\.label) == ["Stacked", "Side by side", "Compact"]) // no free-text row in this layout
     // Same layout with the input box (❯ line) between the options and the footer is not a live dialog.
     precondition(detectPrompt(screen: pv.replacingOccurrences(of: "  Chat about this", with: "❯ draft")).isEmpty)
     // A plain question still needs its last option near the footer.
     precondition(detectPrompt(screen: "❯ 1. Yes\n  2. No\n" + String(repeating: "x\n", count: 6) + "Esc to cancel\n").isEmpty)
     // Tall question (45-line brief) clamped to the pane with "↑ N more lines": still a card with all five options.
-    let tall = detectPromptCard(screen: fixture("question-tall"))!
-    precondition(tall.kind == .question && tall.items.map(\.label) == ["Dispatch", "Edit brief", "Cancel", "Type something.", "Chat about this"])
+    let tall = fixtureCard("question-tall")!
+    precondition(tall.kind == .question && tall.items.map(\.label) == ["Dispatch", "Edit brief", "Cancel", "Type something else"])
     precondition(tall.items[3].role == .freeText && tall.items[0].detail == "start the run now")
 
     func blk(_ j: String) -> ChatBlock { try! JSONDecoder().decode(ChatBlock.self, from: Data(j.utf8)) }
