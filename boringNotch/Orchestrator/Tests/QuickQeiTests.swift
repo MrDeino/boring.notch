@@ -31,7 +31,7 @@ func runQuickQeiTests() {
 
     let old = now.addingTimeInterval(-31)
     r = reconcilePending([p(1, "a", .sent, sentAt: old), p(2, "b", .sending), p(3, "c", .failed)], blocks: [], known: [], now: now)
-    precondition(r.pending.map(\.id) == [2, 3])
+    precondition(r.pending.map(\.id) == [1, 2, 3] && r.pending[0].state == .queued && r.pending[0].resent) // quick lve: sent once more
 
     let prose = decodeChatBlocks(Data(#"{"blocks":[{"id":"p1","kind":"prose","text":"x"}]}"#.utf8))!.blocks
     r = reconcilePending([p(1, "x", .sent, sentAt: now)], blocks: prose, known: [], now: now)

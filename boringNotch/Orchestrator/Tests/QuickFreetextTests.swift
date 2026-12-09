@@ -4,8 +4,8 @@ import Foundation
 /// the prompt identity stays the same, so "ready to type" is the ❯ on that row, and a multi-question card stays up.
 func runQuickFreetextTests() {
     for (name, tabs) in [("freetext-1q", 1), ("freetext-2q", 2)] {
-        let before = detectPromptCard(screen: fixture("\(name)-before"))!
-        let focused = detectPromptCard(screen: fixture("\(name)-focused"))!
+        let before = fixtureCard("\(name)-before")!
+        let focused = fixtureCard("\(name)-focused")!
         precondition(promptIdentity(before) == promptIdentity(focused)) // why the old "left the screen" wait never saw it land
         let ft = before.items.first { $0.role == .freeText }!
         precondition(!freeTextFocused(before, number: ft.number) && freeTextFocused(focused, number: ft.number))

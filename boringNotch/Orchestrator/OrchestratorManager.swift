@@ -74,6 +74,17 @@ final class OrchestratorManager: ObservableObject {
         recomputeApproval()
     }
 
+    /// The card for screen `s`, a question's built from serve's data.
+    private func promptCard(screen s: String) -> PromptCard? {
+        detectPromptCard(screen: s, questions: pendingQuestions(approval: rawApproval, blocks: OrchestratorTranscriptStore.shared.blocks))
+    }
+
+    /// An approval event can land after its screen: rebuild the card with the questions it brought.
+    private func recomputePrompt() {
+        let pc = chatRunning ? promptCard(screen: screen) : nil
+        if prompt != pc { prompt = pc }
+    }
+
     private func recomputeApproval() {
         let v = chatRunning ? visibleApproval(rawApproval, ignoredId: ignoredApprovalId, until: ignoredUntil, now: Date()) : nil
         if approval != v { approval = v }
@@ -298,11 +309,11 @@ final class OrchestratorManager: ObservableObject {
                             if first, since != nil, !reset { await store.ingestSince(running: running, blocks: blocks, base: Self.baseURL, session: self.session) }
                             else { store.ingestBlocks(running: running, blocks: blocks, reset: reset || first) }
                             first = false
-                        case .deploys(let list): if self.deploys != list { self.deploys = list }
-                        case .deploy(let d): self.upsertDeploy(d)
+                        case .deploys(let l): let list = deploysHiding(l, hidden: self.dismissing); if self.deploys != list { self.deploys = list }
+                        case .deploy(let d): if !self.dismissing.contains(d.project) { self.upsertDeploy(d) }
                         case .background(let list): self.setBackground(list)
                         case .backgroundOne(let t): self.setBackground(bgUpserting(self.bgTasks, t))
-                        case .approval(let a): self.applySeq += 1; self.applyApproval(a) // joins the sequence so an older poll cannot overwrite it
+                        case .approval(let a): self.applySeq += 1; self.applyApproval(a); if a != nil { self.recomputePrompt() } // joins the sequence so an older poll cannot overwrite it
                         }
                         if !self.hasLoaded { self.hasLoaded = true }
                     }
@@ -382,6 +393,18 @@ final class OrchestratorManager: ObservableObject {
         setBackground(l)
     }
 
+    /// Projects whose deploy banner was just cleared and whose POST is still out.
+    private var dismissing: Set<String> = []
+
+    /// The banner goes at once; if serve doesn't confirm (anything but 200) it comes back.
+    func dismissDeploy(_ d: Deploy) async {
+        dismissing.insert(d.project)
+        deploys.removeAll { $0.project == d.project }
+        let code = await postCode(.dismissDeploy(d.project))
+        dismissing.remove(d.project)
+        if code == 200 { await refresh(fresh: true) } else { deploys = deploysRestoring(d, into: deploys) }
+    }
+
     private func upsertDeploy(_ d: Deploy) {
         var l = deploys
         if let i = l.firstIndex(where: { $0.project == d.project }) { l[i] = d } else { l.append(d) }
@@ -389,7 +412,7 @@ final class OrchestratorManager: ObservableObject {
     }
 
     private func applyState(_ st: StateResponse) {
-        if let ds = st.deploys, deploys != ds { deploys = ds } // before `offline` clears, so the wings never see a reconnect with stale deploys
+        if let ds = st.deploys.map({ deploysHiding($0, hidden: dismissing) }), deploys != ds { deploys = ds } // before `offline` clears, so the wings never see a reconnect with stale deploys
         markReachable()
         let rs = st.runs ?? []
         if runs != rs { runs = rs }
@@ -422,13 +445,14 @@ final class OrchestratorManager: ObservableObject {
         }
         OrchestratorTranscriptStore.shared.applyScreen(r)
         let po = running ? detectPrompt(screen: s) : []
-        let pc = running ? detectPromptCard(screen: s) : nil
+        var pc = running ? promptCard(screen: s) : nil
         // Blocks first: a new card must appear with its context (Phase 8: ingest blocks before publishing a prompt).
         // While streaming, blocks arrive as events, except a chat event with a new prompt, which fetches them first.
         let newPrompt = pc != nil && pc != prompt || !po.isEmpty && po != promptOptions
         if shouldFetchBlocks(streaming: streaming, running: running, newPrompt: newPrompt, cameBack: cameBack) {
             await OrchestratorTranscriptStore.shared.refresh(base: Self.baseURL, session: session, chatRunning: running)
             guard mine == applySeq else { return } // a newer chat payload applied while we were suspended
+            if running { pc = promptCard(screen: s) } // the fetched blocks may hold the pending question
         }
         if promptOptions != po { promptOptions = po }
         if prompt != pc { prompt = pc }
@@ -447,7 +471,8 @@ final class OrchestratorManager: ObservableObject {
         if turn != liveIgnoredTurn { liveIgnored = []; liveIgnoredTurn = turn }
         OrchestratorTranscriptStore.shared.noteTurn(live: working || prompt != nil)
         let next = nextLiveReply(previous: liveReply, screen: screen, blocks: blocks, working: working, cardUp: prompt != nil, ignore: liveIgnored)
-        if liveReply != next { liveReply = next }
+        // Text still arriving restarts the end-of-turn grace: serve reads `live` off the spinner, which is hidden while text streams.
+        if liveReply != next { liveReply = next; liveEnd?.cancel(); liveEnd = nil }
         if !liveEndDue(working: working, hasRow: liveReply != nil, cardUp: prompt != nil, screen: screen) { liveEnd?.cancel(); liveEnd = nil }
         else if liveEnd == nil {
             // Turn over but its block never matched the screen text: drop the row after a grace.

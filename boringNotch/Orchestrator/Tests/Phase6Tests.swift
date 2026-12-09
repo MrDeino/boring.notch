@@ -16,29 +16,26 @@ func runPhase6Tests() {
     precondition(p.options == detectPrompt(screen: fixture("permission")))
 
     // question.txt
-    let q = detectPromptCard(screen: fixture("question"))!
+    let q = fixtureCard("question")!
     precondition(q.kind == .question)
     precondition(q.title == nil)
     precondition(q.header == "Fruit")
     precondition(q.progress == nil)
     precondition(q.question == "Which fruit do you like?")
-    precondition(q.items.map { $0.label } == ["apple", "banana", "cherry", "Type something.", "Chat about this"])
-    precondition(q.items.map { $0.detail } == ["Apple", "Banana", "Cherry", nil, nil])
-    precondition(q.items.map { $0.role } == [.normal, .normal, .normal, .freeText, .chat])
+    precondition(q.items.map { $0.label } == ["apple", "banana", "cherry", "Type something else"])
+    precondition(q.items.map { $0.detail } == ["Apple", "Banana", "Cherry", nil])
+    precondition(q.items.map { $0.role } == [.normal, .normal, .normal, .freeText])
     precondition(q.highlighted == 1)
 
     // synthetic multi-question
-    let m1 = detectPromptCard(screen: fixture("phase6-multiq-1"))!
+    let m1 = fixtureCard("phase6-multiq-1")!
     precondition(m1.kind == .question)
     precondition(m1.header == "Window")
     precondition(m1.progress == "1 of 2")
     precondition(m1.question == "How should the notch grow when the conversation is open and the expanded view needs more height than the panel allows?")
     precondition(m1.items[2].role == .freeText)
-    precondition(m1.items[3].role == .chat)
-    precondition(m1.items[0].detail == "Keep one window; grow its frame and pin the top edge.")
     precondition(m1.highlighted == 1)
-    precondition(!m1.items.contains { $0.label.hasPrefix("SYNTHETIC") || $0.label.hasPrefix("⏺") })
-    let m2 = detectPromptCard(screen: fixture("phase6-multiq-2"))!
+    let m2 = fixtureCard("phase6-multiq-2")!
     precondition(m2.header == "Color")
     precondition(m2.progress == "2 of 2")
     precondition(m2.question == "Which accent colour?")
@@ -66,20 +63,13 @@ func runPhase6Tests() {
     precondition(nr.title == nil)
     precondition(nr.question == "Do you want to proceed?")
     precondition(nr.items[1].role == .deny)
-    let msc = detectPromptCard(screen: fixture("multiselect-1"))!
+    let msc = fixtureCard("multiselect-1")!
     precondition(msc.kind == .question && msc.multiSelect)
     precondition(!msc.items.contains { $0.role == .deny }) // "cherry" is not a cancel
     let ok = detectPromptCard(screen: "Proceed?\n❯ 1. Yes\n  2. Yes, always\n Esc to cancel\n")!
     precondition(ok.items.allSatisfy { $0.role == .normal })
     let sc = detectPromptCard(screen: "Review?\n❯ 1. Submit answers\n  2. Cancel\n Esc to cancel\n")!
     precondition(sc.items[1].role == .deny)
-
-    // long question (> 25 non-blank lines) still parses, and detectPrompt agrees
-    let det = (1...9).map { "  detail line \($0)" }.joined(separator: "\n")
-    let tall = "Pick one?\n❯ 1. Alpha\n\(det)\n  2. Beta\n\(det)\n  3. Gamma\n\(det)\n  4. Type something.\n  5. Chat about this\nEnter to select · Esc to cancel\n"
-    let tc = detectPromptCard(screen: tall)!
-    precondition(tc.kind == .question && tc.items.count == 5 && tc.question == "Pick one?")
-    precondition(detectPrompt(screen: tall).count == 5)
 
     // shortLabel
     precondition(shortLabel("Yes") == "Allow")

@@ -350,7 +350,6 @@ struct Snap {
             Scene(name: "18-question-multiselect-toggled", chat: chat(fixture("multiselect-1.txt")), expanded: true, pending: [1: true, 2: true]),
             Scene(name: "19-question-multiq-tabs", chat: chat(fixture("multiq-tab2.txt")), expanded: true),
             Scene(name: "20-question-review-submit", chat: chat(fixture("review-submit.txt")), expanded: true),
-            Scene(name: "20b-question-review-chrome", chat: chat(fixture("review-chrome.txt")), expanded: true),
             Scene(name: "21-permission-pressed", chat: chat(fixture("phase6-edit.txt")), pressed: 1),
             Scene(name: "22-permission-retry-note", chat: chat(fixture("phase6-edit.txt")), note: "Didn't go through"),
             Scene(name: "34-expanded-question-transcript", chat: chat(longQuestion), blocks: longBlocks, expanded: true),
@@ -405,6 +404,20 @@ struct Snap {
             Scene(name: "86-bg-card-monitor-ended", chat: chat(""), blocks: shortBlocks, expanded: true, bg: snapBgTasks(), bgCard: "m2"),
             Scene(name: "87-bg-card-open-level", chat: chat(""), blocks: shortBlocks, bg: snapBgTasks(), bgCard: "a2"),
             Scene(name: "57-runlog-open", chat: chat(""), blocks: longBlocks, logRun: "261014024541-r002"),
+            // Quick e8r: live tool block (heading + newest calls), collapsed summaries, a summary opened; preview question card.
+            Scene(name: "88-tools-live-open", chat: chat(working), blocks: markerBlocks),
+            Scene(name: "89-tools-live-expanded", chat: chat(working), blocks: markerBlocks, expanded: true),
+            Scene(name: "90-tools-summary-opened", chat: chat(""), blocks: markerBlocks, expanded: true, askOpen: true),
+            Scene(name: "91-ask-preview-open", chat: askChat("question-preview.txt")),
+            // Quick fli: question sheet. The lead-in streamed before the dialog (before: a working frame), tools as one line.
+            // (95 first, 96 last: the scenes share the manager, and a live row carries over while a card is up)
+            Scene(name: "95-sheet-preview-expanded", chat: askChat("question-preview.txt"), expanded: true),
+            Scene(name: "97-sheet-review-open", chat: askChat("multiq-review-2.txt")),
+            Scene(name: "98-sheet-review-expanded", chat: askChat("multiq-review-2.txt"), expanded: true),
+            Scene(name: "92-sheet-leadin-long-open", chat: askChat("question-long-brief.txt"), blocks: markerBlocks, before: chat(fixture("leadin-stream-3.txt"))),
+            Scene(name: "93-sheet-leadin-long-expanded", chat: askChat("question-long-brief.txt"), blocks: markerBlocks, expanded: true, before: chat(fixture("leadin-stream-3.txt"))),
+            Scene(name: "94-sheet-multiq-2of3-expanded", chat: askChat("multiq3-2.txt"), blocks: markerBlocks, expanded: true, before: chat(fixture("leadin-stream-3.txt"))),
+            Scene(name: "96-sheet-leadin-screen-open", chat: askChat("leadin-1q.txt")),
         ]
 
         var gapBad: [String] = [], gapOK = 0
@@ -417,7 +430,7 @@ struct Snap {
             if let b = s.before { await m.snapshotApply(loaded: true, chat: b, state: StateResponse(runs: [], usage: nil)) }
             await m.snapshotApply(loaded: s.loaded, chat: s.chat, state: s.calm ? StateResponse(runs: [], usage: nil) : StateResponse(runs: state.runs, usage: state.usage, deploys: s.deploys.isEmpty ? nil : try! JSONDecoder().decode([Deploy].self, from: Data("[\(s.deploys.joined(separator: ","))]".utf8))), runsBoard: s.runsBoard)
             m.statusMenuOpen = s.menu
-            OrchestratorTranscriptStore.shared.snapshotSet(blocks: s.blocks, pending: s.sends, attachments: s.attachments, draft: s.draft, askOpen: s.askOpen ? ["a2", "a3"] : [])
+            OrchestratorTranscriptStore.shared.snapshotSet(blocks: s.blocks, pending: s.sends, attachments: s.attachments, draft: s.draft, askOpen: s.askOpen ? ["a2", "a3", "tools-m2"] : [])
             OrchestratorFileQueue.shared.snapshotSet(s.files)
             Defaults[.orchRunsRailCollapsed] = s.railCollapsed
             PromptCardController.shared.snapshotSet(pressed: s.pressed, note: s.note, pending: s.pending, dismissCurrent: s.dismissed)
@@ -1140,7 +1153,8 @@ extension Snap {
 
 /// The app panel's key rule (BoringNotchSkyLightWindow.canBecomeKey).
 final class KeyablePanel: NSPanel {
-    override var canBecomeKey: Bool { OrchestratorManager.shared.keyboardWindow === self || OrchestratorKeyGate.terminalWantsKey }
+    override var canBecomeKey: Bool { OrchestratorKeyGate.canBecomeKey(self) }
+    override func sendEvent(_ event: NSEvent) { OrchestratorKeyGate.deliver(event, to: self) { super.sendEvent($0) } }
 }
 
 extension Snap {

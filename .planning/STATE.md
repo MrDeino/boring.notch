@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-10-14)
 Phase: 9
 Plan: Not started
 Status: Milestone complete
-Last activity: 2026-10-16 - Completed quick task 261016-e2u: expand without midway stall (jump gate met, 20 ms frame gate not)
+Last activity: 2026-11-26 - Completed quick task 261126-d36: never re-send a message Claude Code took mid-turn
 
 Progress: [██████████] 100%
 
@@ -142,3 +142,11 @@ Resume file: None
 | 261118-j8v | Clive audit (report only): ~45 ranked findings with a top 10 (chat block drop/order, mid-turn send vanishing, lock/sleep/multi-display panel state, collapse/drop auto-close, stale deploy wing, 2 s full-state SSE) and serve-side items for the orchestrator | 2026-11-18 | .planning/quick/261118-j8v-clive-audit |
 | 261118-jlm | Chat never loses, reorders or drops messages: late full fetch keeps newer blocks, gap fills merge by position, mid-turn sends wait for turn end, running:false keeps history and resyncs (audit B1-B4) | 2026-11-18 | .planning/quick/261118-jlm-chat-never-loses-messages |
 | 261118-jlt | Notch opens/closes predictably (audit A1-A4): lock/sleep/display change closes and resyncs panels, back-from-expanded hold, per-screen close, chat-box drops keep it open | 2026-11-18 | .planning/quick/261118-jlt-notch-open-close-fixes |
+| 261124-e8r | Chat tool calls like the terminal: one live block (spinner heading saying what is happening, newest 3 calls, fixed height), collapsed "Read 2 files, ran 1 command" summaries that open; code fences/headings in prose. Questions with option previews now show as cards (parser needed the last option within 4 lines of the footer) | 2026-11-24 | .planning/quick/261124-e8r-terminal-activity-and-questions |
+| 261124-e6x | Chat box keeps keyboard focus on the first click: a click into a text field keys the notch panel itself | 2026-11-24 | .planning/quick/261124-e6x-composer-click-keeps-focus |
+| 261124-fli | Question sheet: text before a question shows while it is pending (cause: spinner hidden while text streams -> 3 s grace dropped the live row; footer "esc to interrupt" now counts as working), whole question in a scroll area with tools as "Used N tools" and the option preview, options pinned, notch grows at open and expanded | 2026-11-24 | .planning/quick/261124-fli-question-sheet-and-leadin |
+| 261124-frv | Multi-question review step shows as a card (Claude Code 2.1.331 dropped the "Ready to submit" line and Esc footer, so no dialog was found): question → answer rows, Submit answers / Cancel pinned | 2026-11-24 | .planning/quick/261124-frv-multiq-review-card |
+| 261125-lve | Sent chat messages are confirmed (placeholder/merged-line tolerant), re-sent once, or shown failed; reconcile on a 2 s loop; /clear drops old sent rows; pending bubbles 2 lines | 2026-11-25 | .planning/quick/261125-lve-sent-messages-confirmed-or-resent |
+| 261126-d36 | Auto re-send only when certain: mid-turn messages (queued_command, not in serve blocks) are never re-sent; wrapper/markdown-tolerant matching; all-block mention search | 2026-11-26 | .planning/quick/261126-d36-no-resend-of-mid-turn-messages |
+| 261202-d7m | Deploy banners have a × that hides them at once and POSTs /api/deploys/dismiss; comes back if the POST fails | 2026-12-02 | .planning/quick/261202-d7m-deploy-dismiss |
+| 261209-hzl | Claude Code 2.1.340: question card built from serve's questions (screen only for cursor and keys), live reply on serve's live flag, quote bars and table drawing stripped. Open: serve's live is false while text streams | 2026-12-09 | .planning/quick/261209-hzl-clive-question-card-and-live-reply-for-c |

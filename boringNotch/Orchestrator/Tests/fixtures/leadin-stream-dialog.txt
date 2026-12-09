@@ -1,0 +1,50 @@
+│ Step 3: wipe the counter slowly.
+│ Step 4: wipe the counter slowly.
+│ Step 5: wipe the counter slowly.
+│ Step 6: wipe the counter slowly.
+│ Step 7: wipe the counter slowly.
+│ Step 8: wipe the counter slowly.
+│ Step 9: wipe the counter slowly.
+│ Step 10: wipe the counter slowly.
+│ Step 11: wipe the counter slowly.
+│ Step 12: wipe the counter slowly.
+│ Step 13: wipe the counter slowly.
+│ Step 14: wipe the counter slowly.
+│ Step 15: wipe the counter slowly.
+│ Step 16: wipe the counter slowly.
+│ Step 17: wipe the counter slowly.
+│ Step 18: wipe the counter slowly.
+│ Step 19: wipe the counter slowly.
+│ Step 20: wipe the counter slowly.
+│ Step 21: wipe the counter slowly.
+│ Step 22: wipe the counter slowly.
+│ Step 23: wipe the counter slowly.
+│ Step 24: wipe the counter slowly.
+│ Step 25: wipe the counter slowly.
+│ Step 26: wipe the counter slowly.
+│ Step 27: wipe the counter slowly.
+│ Step 28: wipe the counter slowly.
+│ Step 29: wipe the counter slowly.
+│ Step 30: wipe the counter slowly.
+│ Step 31: wipe the counter slowly.
+│ Step 32: wipe the counter slowly.
+│ Step 33: wipe the counter slowly.
+│ Step 34: wipe the counter slowly.
+│ Step 35: wipe the counter slowly.
+│ Step 36: wipe the counter slowly.
+│ Step 37: wipe the counter slowly.
+│ Step 38: wipe the counter slowly.
+│ Step 39: wipe the counter slowly.
+│ Step 40: wipe the counter slowly.
+
+❯ 1. Approve
+     Accept this kitchen plan as written and proceed.
+  2. Revise
+     Keep the plan but change some steps before going ahead.
+  3. Cancel
+     Drop this plan entirely and do nothing further.
+  4. Type something.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+ ↑ 4 more lines
+Enter to select · ↑/↓ to navigate · Esc to cancel

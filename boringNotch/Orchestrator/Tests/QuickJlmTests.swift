@@ -32,8 +32,8 @@ func runQuickJlmTests() {
     let sent = [PendingMessage(id: 1, text: "queued mid-turn", state: .sent, sentAt: now.addingTimeInterval(-120))]
     precondition(reconcilePending(sent, blocks: [], known: [], now: now, idleSince: nil).pending.count == 1)
     precondition(reconcilePending(sent, blocks: [], known: [], now: now, idleSince: now.addingTimeInterval(-10)).pending.count == 1)
-    precondition(reconcilePending(sent, blocks: [], known: [], now: now, idleSince: now.addingTimeInterval(-31)).pending.isEmpty)
-    precondition(reconcilePending(sent, blocks: [], known: [], now: now).pending.isEmpty) // default: old behaviour
+    precondition(reconcilePending(sent, blocks: [], known: [], now: now, idleSince: now.addingTimeInterval(-31)).pending.first?.state == .failed) // quick d36: the turn ended after the send, so it may have arrived as queued input: Not sent, never re-sent
+    precondition(reconcilePending(sent, blocks: [], known: [], now: now).pending.first?.state == .queued)
     let rec = reconcilePending(sent, blocks: [ChatBlock(pendingID: "u9", text: "queued mid-turn")], known: [], now: now, idleSince: nil)
     precondition(rec.pending.isEmpty && rec.known == ["u9"]) // recorded at turn end: the row hands over to the block
 

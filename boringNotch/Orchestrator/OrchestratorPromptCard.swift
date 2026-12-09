@@ -164,12 +164,12 @@ final class PromptCardController: ObservableObject {
         return false
     }
 
-    /// Multi-select has no Submit key: Tab is "done, next" (and from the last question lands on the review step).
-    func next(displayed: PromptCard) { answer(["Tab"], pressed: -1, displayed: displayed) }
+    /// Multi-select has no Submit key: see nextKeys (from the last of several questions it lands on the submit step).
+    func next(displayed: PromptCard) { answer(nextKeys(displayed), pressed: -1, displayed: displayed) }
 
     /// d chips ahead = d x Tab, d chips back = d x BTab (see tabKeys).
     func goTab(_ k: Int, displayed: PromptCard) {
-        guard let cur = displayed.currentTab, let keys = tabKeys(from: cur, to: k, review: displayed.review) else { return }
+        guard let keys = chipKeys(displayed, to: k) else { return }
         answer(keys, pressed: nil, displayed: displayed)
     }
 
@@ -288,8 +288,9 @@ final class PromptCardController: ObservableObject {
         submitting = true
         busy = true
         let id = promptIdentity(displayed)
-        // Typing an answer to one of several questions only moves to the next one: the card stays up then.
-        let hides = hidesOnAnswer(displayed, keys: [])
+        // Typing an answer to one of several questions only moves to the next one, and on a multi-select it only fills
+        // the row (the ❯ drops to Next/Submit): the card stays up then.
+        let hides = !displayed.multiSelect && hidesOnAnswer(displayed, keys: [])
         if hides { withAnimation(spring) { dismissed = id } }
         Task {
             defer { submitting = false }
@@ -305,9 +306,9 @@ final class PromptCardController: ObservableObject {
                 current = await stillCurrent(displayed)
             }
             guard current else { restore(note: nil); return }
-            // The row is an inline input: its number moves the ❯ onto it, the screen is otherwise the same. Pressing it while
-            // the ❯ already sits there would type the digit into the field.
-            if !freeTextFocused(m.prompt, number: ft.number) { _ = await m.pressKeys([String(ft.number)]) }
+            // The row is an inline input: move the ❯ onto it (freeTextKeys), the screen is otherwise the same. Pressing its
+            // number while the ❯ already sits there would type the digit into the field.
+            if !freeTextFocused(m.prompt, number: ft.number) { _ = await m.pressKeys(freeTextKeys(m.prompt ?? displayed, number: ft.number)) }
             try? await Task.sleep(for: .milliseconds(350))
             // Only type once the field has the cursor; if the press was dropped, digits and Enter would answer the list.
             var landed = false
@@ -326,7 +327,7 @@ final class PromptCardController: ObservableObject {
             for _ in 0..<8 {
                 try? await Task.sleep(for: .milliseconds(250))
                 await m.refresh(fresh: true)
-                if !m.stale, m.prompt.map(promptIdentity) != id { moved = true; break }
+                if !m.stale, m.prompt.map(promptIdentity) != id || displayed.multiSelect && m.prompt?.highlighted != ft.number { moved = true; break }
             }
             guard moved else { restore(note: "Didn't go through"); return }
             freeText = ""
@@ -389,27 +390,33 @@ extension View {
         onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h.wrappedValue = $0 }
     }
     /// At the open level the notch grows to the card's natural height (see promptFitExtra); the scroll only takes over past the cap.
-    fileprivate func promptFit(content: CGFloat, viewport: CGFloat, card: CGFloat) -> some View {
-        modifier(PromptFit(need: content > 0 && viewport > 0 && card > 0 ? (content + card - viewport).rounded() : 0))
+    /// expanded: the question sheet also grows the expanded notch (it has the column to itself there).
+    fileprivate func promptFit(content: CGFloat, viewport: CGFloat, card: CGFloat, expanded: Bool = false) -> some View {
+        modifier(PromptFit(need: content > 0 && viewport >= 0 && card > 0 ? (content + card - viewport).rounded() : 0, expanded: expanded))
     }
 }
 
 /// Reports the card's need once per change (a short settle filters the mid-layout readings), asks 0 when it leaves.
 private struct PromptFit: ViewModifier {
     let need: CGFloat
+    var expanded = false
     @EnvironmentObject private var vm: BoringViewModel
     @ObservedObject private var expand = OrchestratorExpand.shared
     @Environment(\.promptWindow) private var anchor
 
     func body(content: Content) -> some View {
-        content
-            .task(id: "\(need)\(expand.level(for: vm) == .open)") {
+        let level = expand.level(for: vm)
+        return content
+            .task(id: "\(need)\(level)") {
                 try? await Task.sleep(for: .milliseconds(40))
                 guard !Task.isCancelled else { return }
                 #if ORCH_SNAPSHOT
                 PromptFitProbe.last = need
                 #endif
-                let extra = need > 0 && expand.level(for: vm) == .open ? promptFitExtra(need: need) : 0
+                let screen = anchor.window?.screen?.frame.size ?? CGSize(width: 1440, height: 900)
+                let extra = need <= 0 ? 0
+                    : level == .open ? promptFitExtra(need: need)
+                    : level == .expanded && expanded ? promptFitExtra(need: need, base: promptSheetExpandedBase(screen: screen)) : 0
                 expand.setFit("card", extra: extra, vm: vm, window: anchor.window)
             }
             .onDisappear { expand.setFit("card", extra: 0, vm: vm, window: anchor.window) }
@@ -420,9 +427,6 @@ private struct PromptFit: ViewModifier {
 /// Snapshot harness only: the last settled need reported by a card (content + its fixed chrome).
 @MainActor enum PromptFitProbe { static var last: CGFloat = 0 }
 #endif
-
-/// Tallest the question text grows before it scrolls inside the card (about 10 lines).
-let briefMaxHeight: CGFloat = 150
 
 /// Question text from `briefBlocks`: paragraphs and list items with inline markdown (bold, `code`); text is selectable-free like the rest of the card.
 struct BriefText: View {
@@ -544,38 +548,44 @@ private struct QuestionCard: View {
     let card: PromptCard
     @ObservedObject private var manager = OrchestratorManager.shared
     @ObservedObject private var ctl = PromptCardController.shared
+    @ObservedObject private var store = OrchestratorTranscriptStore.shared
     @Environment(\.promptWindow) private var anchor
     @EnvironmentObject private var vm: BoringViewModel
     @FocusState private var fieldFocused: Bool
     @State private var contentH: CGFloat = 0
-    @State private var viewportH: CGFloat = 0
+    /// -1 until measured: the options can be squeezed to 0 on a small notch, and that still has to report a need.
+    @State private var viewportH: CGFloat = -1
     @State private var cardH: CGFloat = 0
-    @State private var questionH: CGFloat = 0
-    @State private var questionBoxH: CGFloat = 0
+    @State private var readH: CGFloat = 0
+    @State private var readBoxH: CGFloat = 0
+    @State private var toolsOpen = false
 
+    // Quick fli: a question sheet. Everything to read (the turn's tools as one line, the text before the question, the chip,
+    // the whole question, the focused option's preview) scrolls in one area that takes the room; the options and the
+    // footer stay pinned under it.
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             PromptNote()
-            if card.tabs.count > 1 {
-                tabRow
-            } else if card.header != nil || card.progress != nil {
-                HStack(spacing: 8) {
-                    if let h = card.header {
-                        Text(h).font(OT.F.meta).foregroundStyle(OT.C.text5)
-                            .padding(.horizontal, 8).padding(.vertical, 1)
-                            .background(OT.C.raised, in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    if let p = card.progress { Text(p).font(OT.F.meta).foregroundStyle(OT.C.text6) }
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: true) {
+                    reading
+                        .frame(maxWidth: 620, alignment: .leading) // comfortable line length when the notch is wide
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, 6)
+                        .measureHeight($readH)
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                // Never squeezed to a few lines: at least 40% of the notch stays for the text (the options scroll below it).
+                .frame(minHeight: min(readH, max(60, vm.notchSize.height * 0.4)), maxHeight: readH > 0 ? readH : nil)
+                .measureHeight($readBoxH)
+                .expandsOnTap()
+                // A later question of several: its text, not the lead-in again, is what to read first.
+                .onAppear { if (card.currentTab ?? 0) > 0 { proxy.scrollTo("question", anchor: .top) } }
+                .onChange(of: card.currentTab) { _, t in if (t ?? 0) > 0 { proxy.scrollTo("question", anchor: .top) } }
             }
-            questionText
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 5) {
-                        if card.review, let b = card.body {
-                            Text(b).font(OT.F.meta).foregroundStyle(OT.C.text5).lineLimit(6)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
                         ForEach(card.items.filter { $0.role == .normal }, id: \.number) { row($0) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -583,8 +593,9 @@ private struct QuestionCard: View {
                     .measureHeight($contentH)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                // Pinned: the options take their height first (they scroll when short on room); the reading area keeps its reserve.
                 .frame(maxHeight: contentH > 0 ? contentH : nil)
-                .layoutPriority(1) // short on room, the question box gives way first and the options keep theirs
+                .layoutPriority(1)
                 .measureHeight($viewportH)
                 .onChange(of: ctl.highlighted) { _, h in
                     if let h { withAnimation { proxy.scrollTo(h) } }
@@ -594,23 +605,88 @@ private struct QuestionCard: View {
         }
         .expandsOnTap()
         .measureHeight($cardH)
-        .promptFit(content: contentH + min(questionH, briefMaxHeight) - questionBoxH, viewport: viewportH, card: cardH) // the question box at its natural height, not the squeezed one
+        // the reading area and the options at their natural heights, not the squeezed ones
+        .promptFit(content: contentH + readH - readBoxH, viewport: viewportH, card: cardH, expanded: true)
     }
 
-    /// Paragraphs, lists and bold labels kept; a long brief scrolls in its own box so the options below stay in view.
+    private var reading: some View {
+        let tools = turnTools(store.blocks)
+        let lead = questionLeadIn(blocks: store.blocks, live: manager.liveReply, screen: manager.screen)
+        return VStack(alignment: .leading, spacing: 10) {
+            if !tools.isEmpty { toolsLine(tools) }
+            if let lead {
+                Text(proseAttributed(lead)).font(OT.F.prose).foregroundStyle(OT.C.text3).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if card.tabs.count > 1 {
+                    tabRow
+                } else if card.header != nil || card.progress != nil {
+                    HStack(spacing: 8) {
+                        if let h = card.header {
+                            Text(h).font(OT.F.meta).foregroundStyle(OT.C.text5)
+                                .padding(.horizontal, 8).padding(.vertical, 1)
+                                .background(OT.C.raised, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        if let p = card.progress { Text(p).font(OT.F.meta).foregroundStyle(OT.C.text6) }
+                    }
+                }
+                if card.review { reviewList } else { questionText }
+            }
+            .id("question")
+            // Claude Code draws the preview of the option its ❯ is on; show it while that option is the highlighted one.
+            if let p = card.preview, ctl.highlighted == nil || ctl.highlighted == card.highlighted {
+                Text(verbatim: p).font(OT.F.monoPath).foregroundStyle(OT.C.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 8).padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(OT.C.raised, in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    /// The turn's tool calls as one quiet line ("Used 3 tools"); a tap opens the calls.
+    private func toolsLine(_ tools: [ChatBlock]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Button { toolsOpen.toggle() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: toolsOpen ? "chevron.down" : "chevron.right").font(.system(size: 8, weight: .semibold))
+                    Text(verbatim: "Used \(tools.count) tool\(tools.count == 1 ? "" : "s")")
+                }
+                .font(OT.F.meta).foregroundStyle(OT.C.text5)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if toolsOpen {
+                ForEach(tools) { t in
+                    let l = activityLine(t)
+                    Text(verbatim: l.call + (l.result.map { "  ⎿ " + $0 } ?? ""))
+                        .font(OT.F.monoChip).foregroundStyle(toolResultIsError(t.result) ? OT.C.redText : OT.C.text6)
+                        .lineLimit(1).truncationMode(.middle)
+                        .padding(.leading, 13)
+                }
+            }
+        }
+    }
+
+    /// The submit step (several questions in one prompt): the screen's answer summary; Submit answers / Cancel are the
+    /// pinned options below.
+    private var reviewList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Your answers").font(OT.F.title).foregroundStyle(OT.C.text)
+            if let b = card.body {
+                Text(verbatim: b).font(OT.F.prose).foregroundStyle(OT.C.text3).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// Paragraphs, lists and bold labels kept, whole: the sheet's reading area scrolls, the question never cuts off.
     private var questionText: some View {
         let blocks = card.questionBlocks
         let shown = blocks.isEmpty ? [BriefBlock(kind: .para, text: card.question ?? "")] : blocks
         let brief = shown.count > 1 // a one-line question keeps the title look; a brief is regular weight so its bold labels stand out
-        return ScrollView(.vertical, showsIndicators: false) {
-            BriefText(blocks: shown, font: brief ? OT.F.ui : OT.F.title, spacing: brief ? 3 : 14 * 0.35)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .measureHeight($questionH)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(minHeight: min(questionH, 44), maxHeight: questionH > 0 ? min(questionH, briefMaxHeight) : nil)
-        .measureHeight($questionBoxH)
-        .expandsOnTap()
+        return BriefText(blocks: shown, font: brief ? OT.F.prose : OT.F.title, spacing: brief ? 4 : 14 * 0.35)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var tabRow: some View {
@@ -628,6 +704,7 @@ private struct QuestionCard: View {
                 .buttonStyle(.plain)
                 .allowsHitTesting(reachable && !manager.sending) // not .disabled: that would dim the current chip
             }
+            if let p = card.progress { Text(p).font(OT.F.meta).foregroundStyle(OT.C.text6).padding(.leading, 2) }
             Spacer(minLength: 0)
         }
         .expandsOnTap()
@@ -675,10 +752,6 @@ private struct QuestionCard: View {
                         .background(OT.C.text, in: Capsule())
                 }
                 .buttonStyle(.plain).disabled(manager.sending)
-            }
-            if let chat = card.items.first(where: { $0.role == .chat }) {
-                footPill("Chat about this", key: "\(chat.number)") { ctl.choose(chat.number, displayed: card) }
-                    .disabled(manager.sending)
             }
             footPill(nil, key: "esc") { ctl.escape(displayed: card) }
                 .disabled(manager.sending)

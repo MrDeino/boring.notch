@@ -241,10 +241,13 @@ func screenLines(_ screen: String) -> [String] {
 }
 
 /// One screen element's lines as text: soft wraps (line filled to the terminal width) re-joined, blank lines kept as paragraph breaks.
+/// Drawing is left out: box-drawn table lines are skipped and the ▎ quote bar stripped (the transcript block has the real text).
 private func rejoinElement(_ els: ArraySlice<String>, width: Int, firstIsMark: Bool) -> String {
     var text = "", prevLen = 0
     for (i, l) in els.enumerated() {
-        let body = i == 0 && firstIsMark ? String(l.dropFirst(2)) : String(l.drop { $0 == " " })
+        var body = i == 0 && firstIsMark ? String(l.dropFirst(2)) : String(l.drop { $0 == " " })
+        if let u = body.unicodeScalars.first, (0x2500...0x257F).contains(u.value) { continue }
+        if body.hasPrefix("▎") { body = String(body.dropFirst().drop { $0 == " " }) }
         if body.isEmpty { if !text.isEmpty, !text.hasSuffix("\n\n") { text += "\n\n" }; prevLen = 0; continue }
         let word = body.prefix { $0 != " " }.count
         if !text.isEmpty && !text.hasSuffix("\n\n") { text += prevLen + 1 + word > width - 1 ? " " : "\n" }
@@ -283,8 +286,21 @@ func heldLeadIn(screen: String, blocks: [ChatBlock]) -> String? {
     return lead.components(separatedBy: "\n\n").allSatisfy({ proseHeld($0, in: blocks) }) ? nil : lead
 }
 
+/// What Claude wrote this turn before the question on screen: the turn's transcript prose, then the text the transcript
+/// doesn't hold yet (the live row, else the screen right above the dialog). nil when there is none.
+func questionLeadIn(blocks: [ChatBlock], live: String?, screen: String) -> String? {
+    let parts = [latestAssistantProse(blocks), live ?? heldLeadIn(screen: screen, blocks: blocks)].compactMap { $0 }
+    return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+}
+
+/// The turn's tool calls so far (since the user's last message), the question itself left out.
+func turnTools(_ blocks: [ChatBlock]) -> [ChatBlock] {
+    let since = blocks.lastIndex { $0.kind == .user }.map { $0 + 1 } ?? 0
+    return blocks[since...].filter { $0.kind == .tool && $0.name != "AskUserQuestion" }
+}
+
 /// Index of the rule above the input box (the `❯` line that is not a numbered option); nil while a dialog replaces the box.
-private func inputBoxTop(_ lines: [String]) -> Int? {
+func inputBoxTop(_ lines: [String]) -> Int? {
     lines.indices.last(where: { i in
         guard lines[i].hasPrefix("───"), i + 1 < lines.count else { return false }
         let n = lines[i + 1].trimmingCharacters(in: .whitespaces)
@@ -384,7 +400,8 @@ func nextLiveReply(previous: String?, screen: String, blocks: [ChatBlock], worki
         let cur = paragraphs(lead)
         return result(carriedOver(prev, before: cur) + cur)
     }
-    if !working && previous == nil { return nil }
+    // Turn over and its reply is in the transcript: the row goes, even where the screen drew it differently (tables).
+    if !working && (previous == nil || blocks.last?.kind == .prose) { return nil }
     // Nothing on screen (a card just closed, the text scrolled off) but the transcript lacks it: keep the row, never lose text.
     guard let r = screenLiveReply(screen: screen, blocks: blocks) else { return result(prev) }
     let cur = paragraphs(r.text)
@@ -394,10 +411,23 @@ func nextLiveReply(previous: String?, screen: String, blocks: [ChatBlock], worki
 /// Transcript text is untrusted: inline markdown only, links stripped (T-05-01/02). The size cap only bounds a hostile
 /// payload; real messages run past 2000 chars (one did, and lost its last line), and a cut ends in "…" so it shows.
 let proseCharCap = 20_000
+/// Like the terminal: fenced code shows as monospace without its ``` lines, `# Heading` lines show bold.
 func proseAttributed(_ s: String) -> AttributedString {
     let plain = s.count > proseCharCap ? s.prefix(proseCharCap) + "…" : s
-    var a = (try? AttributedString(markdown: plain, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-        ?? AttributedString(plain)
+    var a = AttributedString(), chunk: [String] = [], code = false
+    func flush() {
+        guard !chunk.isEmpty else { return }
+        let t = chunk.joined(separator: "\n")
+        if !a.characters.isEmpty { a += AttributedString("\n") }
+        if code { var c = AttributedString(t); c.inlinePresentationIntent = .code; a += c }
+        else { a += (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t) }
+        chunk = []
+    }
+    for line in plain.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+        if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") { flush(); code.toggle(); continue }
+        if !code, let m = line.wholeMatch(of: #/#{1,6} +(.+)/#) { chunk.append("**\(m.1)**") } else { chunk.append(line) }
+    }
+    flush()
     for run in a.runs { a[run.range].link = nil }
     return a
 }
@@ -427,6 +457,86 @@ func diffRows(_ hunks: [ChatDiffHunk]) -> [DiffRow] {
     return rows
 }
 
+// MARK: - Terminal-style tool activity
+
+/// A transcript row: one block, or a run of consecutive tool calls shown as one activity block.
+enum ChatItem: Equatable, Identifiable {
+    case block(ChatBlock)
+    case tools([ChatBlock])
+    var id: String {
+        switch self {
+        case .block(let b): return b.id
+        case .tools(let t): return "tools-" + (t.first?.id ?? "")
+        }
+    }
+}
+
+/// Blocks in order with consecutive tool calls grouped. AskUserQuestion stays its own row: a question is never folded away.
+func chatItems(_ blocks: [ChatBlock]) -> [ChatItem] {
+    var out: [ChatItem] = []
+    for b in blocks {
+        let fold = b.kind == .tool && b.name != "AskUserQuestion"
+        if fold, case .tools(let t)? = out.last { out[out.count - 1] = .tools(t + [b]) } else { out.append(fold ? .tools([b]) : .block(b)) }
+    }
+    return out
+}
+
+/// serve's target without its " (+N lines)" tail.
+private func shortTarget(_ b: ChatBlock) -> String {
+    toolTargetDisplay(name: b.name, target: b.target).replacing(#/ \(\+\d+ lines?\)$/#, with: "")
+}
+
+/// The live block's heading, present tense like the terminal's: what the newest call is doing, "Thinking…" once it returned.
+func activityHeading(_ tools: [ChatBlock], waiting: Bool = false) -> String {
+    if waiting { return "Waiting for your answer…" }
+    guard let t = tools.last, t.result == nil else { return "Thinking…" }
+    let x = shortTarget(t), name = t.name ?? ""
+    func on(_ verb: String, _ fallback: String) -> String { verb + " " + (x.isEmpty ? fallback : x) + "…" }
+    switch name {
+    case "Read", "NotebookRead": return on("Reading", "a file")
+    case "Edit", "MultiEdit", "NotebookEdit": return on("Editing", "a file")
+    case "Write": return on("Writing", "a file")
+    case "Bash": return on("Running", "a command")
+    case "Grep", "Glob": return on("Searching for", "files")
+    case "WebSearch": return on("Searching the web for", "it")
+    case "WebFetch": return on("Fetching", "a page")
+    case "Task", "Agent": return on("Running agent:", "a task")
+    case "Skill": return on("Running skill", "a skill")
+    case "TodoWrite": return "Updating the todo list…"
+    default:
+        if name.hasPrefix("mcp__") { return "Calling " + (name.split(separator: "_").last.map(String.init) ?? name) + "…" }
+        return "Running " + (name.isEmpty ? "a tool" : name) + "…"
+    }
+}
+
+/// One call as the terminal prints it: "Read(orch.js)", plus its one-line result ("⎿ 120 lines") once back.
+func activityLine(_ b: ChatBlock) -> (call: String, result: String?) {
+    let x = shortTarget(b)
+    let call = (b.name ?? "Tool") + (x.isEmpty ? "" : "(\(x))")
+    let r = b.added.map { "+\($0) −\(b.removed ?? 0)" } ?? toolResultDisplay(name: b.name, result: b.result, added: b.added)
+    return (call, r)
+}
+
+/// The collapsed block's one line, terminal-like: "Read 3 files, ran 2 commands · 1 failed".
+func activitySummary(_ tools: [ChatBlock]) -> String {
+    let kinds: [(names: Set<String>, verb: String, one: String, many: String)] = [
+        (["Read", "NotebookRead"], "read", "file", "files"), (["Edit", "MultiEdit", "Write", "NotebookEdit"], "edited", "file", "files"),
+        (["Bash"], "ran", "command", "commands"), (["Grep", "Glob"], "searched", "pattern", "patterns"),
+        (["WebSearch", "WebFetch"], "fetched", "page", "pages"), (["Task", "Agent"], "ran", "agent", "agents"),
+    ]
+    var counts: [(k: Int, n: Int)] = [], other = 0
+    for t in tools {
+        guard let k = kinds.firstIndex(where: { $0.names.contains(t.name ?? "") }) else { other += 1; continue }
+        if let i = counts.firstIndex(where: { $0.k == k }) { counts[i].n += 1 } else { counts.append((k, 1)) }
+    }
+    var parts = counts.map { "\(kinds[$0.k].verb) \($0.n) \($0.n == 1 ? kinds[$0.k].one : kinds[$0.k].many)" }
+    if other > 0 { parts.append("used \(other) \(parts.isEmpty ? "" : "other ")\(other == 1 ? "tool" : "tools")") }
+    var s = parts.joined(separator: ", ")
+    s = s.prefix(1).uppercased() + s.dropFirst()
+    let failed = tools.filter { toolResultIsError($0.result) }.count
+    return failed > 0 ? s + " · \(failed) failed" : s
+}
+
 // MARK: - Optimistic sends
 
 struct PendingMessage: Equatable, Identifiable {
@@ -438,6 +548,12 @@ struct PendingMessage: Equatable, Identifiable {
     var images: [Data] = []   // PNG bytes
     var paths: [String] = []  // server paths uploaded so far; Retry reuses them
     var files: [FileChip] = [] // uploaded via /api/chat/file
+    var resent = false // auto re-sent once already; never again
+    /// Last block id when it was queued: only blocks after it can show it arrived.
+    var after: String? = nil
+    /// A turn ran (or a card was up) after it was sent: Claude Code may have taken it as queued input, which
+    /// serve's blocks don't show, so it is never re-sent automatically.
+    var turnSeen = false
     var wireText: String { chatTextWithImages(text, paths: paths, files: files.compactMap(\.path)) }
 }
 
@@ -449,24 +565,110 @@ func normalizeChatText(_ s: String) -> String {
     s.split(whereSeparator: { $0.isWhitespace || $0 == "\u{a0}" }).joined(separator: " ")
 }
 
+/// Placeholders Claude Code (or serve) records in place of part of what was typed: a long paste, an image, a file.
+let chatPlaceholder = #/\[(?:Pasted text #\d+[^\]]*|Image #\d+|image: [^\]]*|file: [^\]]*)\]/#
+
+/// Whether one transcript user line is this sent message: whitespace-insensitive, and a placeholder in the
+/// line stands for any run of the sent text (literal parts must appear in order, first at the start, last at the end).
+func chatLineMatches(sent: String, line rawLine: String) -> Bool {
+    let want = chatMatchKey(sent.replacing(chatPlaceholder, with: " "))
+    let line = unwrapQueuedMessage(rawLine)
+    // A longer message wrapped or prefixed by Claude Code (e.g. delivered mid-turn) still counts when whole.
+    if want.count >= 12, chatMatchKey(line).contains(want) { return true }
+    let parts = line.split(separator: chatPlaceholder, omittingEmptySubsequences: false).map { chatMatchKey(String($0)) }
+    guard parts.count > 1 else { return want == chatMatchKey(line) }
+    var rest = Substring(want)
+    guard rest.hasPrefix(parts[0]) else { return false }
+    rest = rest.dropFirst(parts[0].count)
+    for p in parts.dropFirst().dropLast() where !p.isEmpty {
+        guard let r = rest.range(of: p) else { return false }
+        rest = rest[r.upperBound...]
+    }
+    return rest.hasSuffix(parts[parts.count - 1])
+}
+
+/// Claude Code's wrapper for a message typed while it was working ("The user sent a new message while you were
+/// working: …" in a system-reminder), removed so the message itself is compared.
+func unwrapQueuedMessage(_ s: String) -> String {
+    var t = s.replacing(#/<\/?system-reminder>/#, with: " ")
+    if let r = t.range(of: "The user sent a new message while you were working:") { t = String(t[r.upperBound...]) }
+    if let r = t.range(of: "IMPORTANT: After completing your current task") { t = String(t[..<r.lowerBound]) }
+    return t
+}
+
+/// Comparison form: whitespace-normalized, case-folded, without a leading markdown marker ("- ", "* ", "> ", "# ", "1. ")
+/// on any line, so a message that starts with markdown matches however it was recorded or rendered.
+func chatMatchKey(_ s: String) -> String {
+    let lines = s.split(whereSeparator: \.isNewline).map { $0.replacing(#/^\s*(?:[-*+>]|#{1,6}|\d+[.)])\s+/#, with: "") }
+    return normalizeChatText(lines.joined(separator: " ")).lowercased()
+}
+
+/// Whether the text shows anywhere in the transcript after `after` (every block kind and field), i.e. it may have
+/// arrived. Unknown anchor (cleared, trimmed): the whole transcript is searched.
+func transcriptMentions(_ text: String, blocks: [ChatBlock], after: String?) -> Bool {
+    let want = chatMatchKey(unwrapQueuedMessage(text.replacing(chatPlaceholder, with: " ")))
+    guard !want.isEmpty else { return false }
+    let start = after.flatMap { a in blocks.firstIndex { $0.id == a } }.map { $0 + 1 } ?? 0
+    return blocks[start...].contains { b in
+        [b.text, b.target, b.result, b.description].contains { $0.map { chatMatchKey(unwrapQueuedMessage($0)).contains(want) } ?? false }
+    }
+}
+
+/// Slash commands aren't recorded as plain user blocks, so they can't be confirmed (and must never be re-run).
+func isChatCommand(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") }
+func isClearCommand(_ text: String) -> Bool { ["/clear", "/reset", "/new"].contains(normalizeChatText(text).lowercased()) }
+
+/// A /clear (or a new conversation from the terminal) replaced the transcript: rows typed into the old one can't
+/// arrive now. Drop the sent rows up to the latest sent /clear row (all sent rows if the clear wasn't ours);
+/// rows still to send, and failed ones (the user's call), stay.
+func pendingAfterClear(_ pending: [PendingMessage]) -> [PendingMessage] {
+    let cut = pending.lastIndex { $0.state == .sent && isClearCommand($0.text) } ?? pending.count
+    return pending.enumerated().filter { i, p in p.state != .sent || i > cut }.map(\.element)
+}
+
 /// `idleSince`: when the current turn ended, nil while a turn is live. Claude Code records a message sent mid-turn
 /// only when it takes the queued input, after the turn, so the stale clock starts at the later of send and turn end.
+/// A sent row whose message isn't in the transcript `staleAfter` later is re-sent once (`resent`) only when that is
+/// certain to be safe: no turn ran since it was sent (Claude Code takes a message typed mid-turn as queued input,
+/// which serve's blocks don't show) and its text appears nowhere after it. Otherwise, or missing again, it fails
+/// (Not sent + Retry): never a silent grey row, never a second copy. Several messages queued mid-turn can be
+/// recorded as one block, one per line: each line is claimed once.
 func reconcilePending(_ pending: [PendingMessage], blocks: [ChatBlock], known: Set<String>, now: Date, idleSince: Date? = .distantPast, staleAfter: TimeInterval = 30) -> (pending: [PendingMessage], known: Set<String>) {
     var known = known
+    var taken: [String: Set<Int>] = [:] // lines claimed this pass; -1 = the whole block
+    func claim(_ p: PendingMessage) -> Bool {
+        let want = p.wireText
+        for b in blocks.reversed() where b.kind == .user && (!known.contains(b.id) || taken[b.id] != nil) {
+            let t = taken[b.id] ?? []
+            if t.contains(-1) { continue }
+            let text = b.text ?? ""
+            if t.isEmpty && chatLineMatches(sent: want, line: text) { taken[b.id] = [-1]; return true }
+            let lines = text.split(whereSeparator: \.isNewline).map(String.init)
+            guard lines.count > 1 else { continue }
+            if let i = lines.indices.first(where: { !t.contains($0) && chatLineMatches(sent: want, line: lines[$0]) }) {
+                taken[b.id, default: []].insert(i); return true
+            }
+        }
+        return false
+    }
     var out: [PendingMessage] = []
-    for p in pending {
+    for var p in pending {
+        if p.state == .sent, let t = p.sentAt, idleSince.map({ $0 > t }) ?? true { p.turnSeen = true }
         if p.state != .queued {
-            let want = normalizeChatText(p.wireText)
-            if let b = blocks.last(where: { $0.kind == .user && !known.contains($0.id) && normalizeChatText($0.text ?? "") == want }) {
-                known.insert(b.id)
+            if claim(p) { continue }
+            if p.state == .sent, let t = p.sentAt, let idle = idleSince, now.timeIntervalSince(max(t, idle)) > staleAfter {
+                // ponytail: a command can't be confirmed, so it's dropped as before; upgrade = serve echoing a client id.
+                if isChatCommand(p.text) { continue }
+                var q = p
+                let safe = !p.resent && !p.turnSeen && !transcriptMentions(p.wireText, blocks: blocks, after: p.after)
+                if safe { q.state = .queued; q.resent = true } else { q.state = .failed }
+                out.append(q)
                 continue
             }
-            // ponytail: a sent message whose block text differs (e.g. a slash command) is dropped after staleAfter;
-            // upgrade = serve echoing a client id. Same for images if Claude Code rewrites the path (e.g. [Image #1]).
-            if p.state == .sent, let t = p.sentAt, let idle = idleSince, now.timeIntervalSince(max(t, idle)) > staleAfter { continue }
         }
         out.append(p)
     }
+    known.formUnion(taken.keys)
     return (out, known)
 }
 

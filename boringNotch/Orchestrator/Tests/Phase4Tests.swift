@@ -45,8 +45,8 @@ func runPhase4Tests() {
     precondition((try! d.decode([String: String].self, from: cu.httpBody!)) == ["key": "C-u"])
     precondition(OrchestratorPost.key("C-x").request(base: b) == nil)
 
-    let q = detectPromptCard(screen: fixture("question"))!
-    precondition(q.kind == .question && q.options == detectPrompt(screen: fixture("question")))
+    let q = fixtureCard("question")!
+    precondition(q.kind == .question && q.options.map(\.label) == ["apple", "banana", "cherry", "Type something else"])
     let p = detectPromptCard(screen: fixture("permission"))!
     precondition(p.kind == .permission && p.options == detectPrompt(screen: fixture("permission")))
     precondition(detectPromptCard(screen: fixture("inputbox")) == nil)

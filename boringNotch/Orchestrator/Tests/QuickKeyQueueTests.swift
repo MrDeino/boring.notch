@@ -42,8 +42,8 @@ func runQuickKeyQueueTests() async {
     precondition(ok && sent.count < 3 && sent.first == "1")
 
     // Reconcile's comparison: ticks 1 and 3 shown; a lost key shows up as a mismatch, a matching screen as none.
-    let blank = detectPromptCard(screen: fixture("multiselect-1"))!
-    let both = detectPromptCard(screen: fixture("multiselect-toggled"))! // 1 and 3 ticked
+    let blank = fixtureCard("multiselect-1")!
+    let both = fixtureCard("multiselect-toggled")! // 1 and 3 ticked
     precondition(promptMismatches(expected: [1: true, 3: true], card: both).isEmpty)
     precondition(promptMismatches(expected: [1: true, 3: true], card: blank) == [1, 3])
     precondition(promptMismatches(expected: [1: true, 2: true, 3: true], card: both) == [2])

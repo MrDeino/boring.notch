@@ -1,0 +1,28 @@
+❯ Call the AskUserQuestion tool once with exactly one single-select question: header "Colour", question "Pick a colour", options "Red" (description "A warm colour") and "Blue" (description  
+  "A cool colour"). Say nothing before the call.                                                                                                                                              
+
+⏺ Answered Claude's questions:                                                                                                                                                                
+  ⎿  · Pick a colour → Blue
+
+⏺ You picked Blue.            
+          
+✻ Brewed for 2s · done 1:03 PM                                                                                                                                                                
+
+❯ Call the AskUserQuestion tool once with exactly two questions. First: header "Fruit", question "Pick a fruit", single-select, options "apple" (description "Crisp"), "banana" (description  
+  "Soft"), "cherry" (description "Small"). Second: header "Sizes", question "Which sizes", multiSelect true, options "small" (description "S"), "medium" (description "M"), "large"           
+  (description "L"). Say nothing before the call.                                                                                                                                             
+                                                 
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Fruit ✔   Sizes ✔   Submit                                     
+
+  Which sizes                                                                                                                                                                                 
+    1. [ ] small
+           S                                                                                                                                                                                  
+    2. [✔] medium                                
+           M
+    3. [ ] large
+           L
+    4. [ ] Type something else
+  ❯    Next
+                                                                   
+  ↑/↓ to navigate · Enter to confirm · Esc to cancel

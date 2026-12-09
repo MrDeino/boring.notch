@@ -1,0 +1,66 @@
+❯ Call the AskUserQuestion tool once with exactly one single-select question: header "Colour", question "Pick a colour", options "Red" (description "A warm colour") and "Blue" (description  
+  "A cool colour"). Say nothing before the call.                                                                                                                                              
+
+⏺ Answered Claude's questions:                                                                                                                                                                
+  ⎿  · Pick a colour → Blue
+
+⏺ You picked Blue.            
+          
+✻ Brewed for 2s · done 1:03 PM                                                                                                                                                                
+
+❯ Call the AskUserQuestion tool once with exactly two questions. First: header "Fruit", question "Pick a fruit", single-select, options "apple" (description "Crisp"), "banana" (description  
+  "Soft"), "cherry" (description "Small"). Second: header "Sizes", question "Which sizes", multiSelect true, options "small" (description "S"), "medium" (description "M"), "large"           
+  (description "L"). Say nothing before the call.                                                                                                                                             
+                                                 
+⏺ Answered Claude's questions:                                                                                                                                                                
+  ⎿  · Pick a fruit → banana                                          
+     · Which sizes → medium
+                                                                                                                                                                                              
+⏺ You picked banana for the fruit, and medium for the sizes.
+
+✻ Crunched for 2s · done 1:06 PM                 
+
+❯ Run the shell command: touch placeholder.txt                                                                                                                                                
+
+⏺ Bash(touch placeholder.txt)                                                                                                                                                                 
+  ⎿  Done                                                                                                                                                                                     
+
+⏺ I ran touch placeholder.txt in the working directory. It finished with no output, so the empty file should now exist at /private/tmp/demo/placeholder.txt.                            
+
+✻ Cooked for 2s · done 1:06 PM                                                                                                                                                                
+
+❯ Without using tools, reply with: a paragraph of four sentences about apples, then a markdown blockquote line "> A quoted line about pears", then a 2x2 markdown table with header Fruit |   
+  Colour and rows apple | red and banana | yellow, then three more paragraphs of five sentences each about fruit.                                                                             
+                                                                                                                                                                                              
+⏺ Apples are one of the most widely grown fruits in the world, with thousands of cultivars ranging from sweet to tart. They grow on trees in the rose family and are typically harvested in   
+  autumn. Many people enjoy them raw, but they also work well in pies, sauces, and salads. Their crisp texture and mild flavour make them a dependable everyday snack.
+
+  ▎ A quoted line about pears                                                                                                                                                                 
+
+  ┌────────┬────────┐                                                                                                                                                                         
+  │ Fruit  │ Colour │                            
+  ├────────┼────────┤                                                                                                                                                                         
+  │ apple  │ red    │                            
+  ├────────┼────────┤
+  │ banana │ yellow │
+  └────────┴────────┘                                                                                                                                                                         
+
+  Fruit has been part of human diets for thousands of years, long before farming of grains and vegetables became common. Wild fruits were gathered by early people, and over time many species
+  were selected and cultivated for larger size and better taste. Today, fruit is grown on nearly every continent, in climates from tropical to temperate. The trade in fresh and dried fruit
+  now links producers and consumers across the globe. Because of this long history, fruit remains closely tied to local food traditions and cultures.
+
+  Fruits are botanically defined as the mature ovary of a flowering plant, which means foods like tomatoes, cucumbers, and peppers count as fruits too. Their main biological role is to
+  protect seeds and help disperse them, often by attracting animals with sweetness and colour. Ripening involves changes in starch, acids, and pigments that make the fruit more appealing to
+  eat. Different fruits ripen at different rates, and some, like bananas and pears, continue ripening after they are picked. Understanding this process helps people store fruit well and
+  reduce waste.                                                                                                                                                                               
+
+  Fruit is a useful source of vitamins, minerals, fibre, and water in the diet. Vitamin C is found abundantly in citrus fruits, berries, and kiwis, while bananas provide potassium. Eating
+  whole fruit is generally preferred over juice, because the fibre slows sugar absorption and keeps you feeling full. Health guidelines in many countries recommend a daily intake of several
+  servings of fruit and vegetables. Variety across colours is often suggested, since different pigments indicate different beneficial compounds.
+
+✻ Cogitated for 4s · done 1:06 PM                                                                                                                                                             
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ← 1 agent

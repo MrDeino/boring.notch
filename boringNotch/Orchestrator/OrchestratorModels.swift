@@ -60,9 +60,11 @@ struct OrchestratorApproval: Decodable, Equatable {
     let command: String?
     let description: String?
     let at: String?
-    private enum CodingKeys: String, CodingKey { case id, tool, command, description, at }
-    init(id: String, tool: String?, command: String?, description: String?, at: String?) {
-        self.id = id; self.tool = tool; self.command = command; self.description = description; self.at = at
+    /// AskUserQuestion only; nil on other tools and older serve.
+    let questions: [AskQuestion]?
+    private enum CodingKeys: String, CodingKey { case id, tool, command, description, at, questions }
+    init(id: String, tool: String?, command: String?, description: String?, at: String?, questions: [AskQuestion]? = nil) {
+        self.id = id; self.tool = tool; self.command = command; self.description = description; self.at = at; self.questions = questions
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -71,6 +73,7 @@ struct OrchestratorApproval: Decodable, Equatable {
         command = try? c.decodeIfPresent(String.self, forKey: .command)
         description = try? c.decodeIfPresent(String.self, forKey: .description)
         at = try? c.decodeIfPresent(String.self, forKey: .at)
+        questions = (try? c.decodeIfPresent([LossyAsk<AskQuestion>].self, forKey: .questions))?.compactMap(\.value)
     }
 }
 
@@ -277,6 +280,8 @@ enum OrchestratorPost: Equatable {
     case notes(String)
     /// POST /api/chat/image: raw PNG body.
     case image(Data)
+    /// POST /api/deploys/dismiss {project}: serve drops that project's deploy from `deploys`.
+    case dismissDeploy(String)
 
     static let allowedKeys: Set<String> = ["Enter", "Escape", "Up", "Down", "Left", "Right", "Tab", "BTab", "C-u", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
 
@@ -313,6 +318,9 @@ enum OrchestratorPost: Equatable {
         case .start: path = "api/chat/start"; body = [:]
         case .stop: path = "api/chat/stop"; body = [:]
         case .restart(let f): path = "api/chat/restart"; body = [:]; force = f
+        case .dismissDeploy(let p):
+            guard !p.isEmpty else { return nil }
+            path = "api/deploys/dismiss"; body = ["project": p]
         case .notes, .image: return nil
         }
         var r = URLRequest(url: base.appendingPathComponent(path))

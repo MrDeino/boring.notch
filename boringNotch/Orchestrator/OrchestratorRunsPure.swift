@@ -289,6 +289,16 @@ func deployRows(_ deploys: [Deploy], now: Date, recent: TimeInterval = 600, limi
     return Array((building + [done].compactMap { $0 }).prefix(limit))
 }
 
+/// `list` without the projects being dismissed (a poll or SSE event mid-POST must not bring the banner back).
+func deploysHiding(_ list: [Deploy], hidden: Set<String>) -> [Deploy] {
+    hidden.isEmpty ? list : list.filter { !hidden.contains($0.project) }
+}
+
+/// A failed dismiss: `d` goes back unless serve has sent the project's deploy again meanwhile.
+func deploysRestoring(_ d: Deploy, into list: [Deploy]) -> [Deploy] {
+    list.contains { $0.project == d.project } ? list : list + [d]
+}
+
 /// Seconds a deploy has run: to `finishedAt` once finished, else to `now`.
 func deployElapsed(_ d: Deploy, now: Date) -> TimeInterval? {
     parseRunDate(d.startedAt).map { (deployOpen(d) ? now : parseRunDate(d.finishedAt) ?? now).timeIntervalSince($0) }

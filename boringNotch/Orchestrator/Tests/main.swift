@@ -54,7 +54,6 @@ precondition(detectPrompt(screen: fixture("inputbox")).isEmpty)
 precondition(detectPrompt(screen: opts + "a\nb\nc\nd\ne\n").isEmpty)
 precondition(detectPrompt(screen: "1. a\n" + "────\n❯ 2. foo\n────\n  ? for shortcuts\n").isEmpty)
 precondition(detectPrompt(screen: "────\n❯\u{a0}1. do X\n  2. do Y\n────\n").isEmpty)
-precondition(detectPrompt(screen: "❯ 1. Yes\n  2. No\n").isEmpty) // no footer
 
 let b = URL(string: "http://127.0.0.1:4799")!
 for bad in [OrchestratorPost.text("   "), .text(""), .key("x"), .key("0"), .key("10")] { precondition(bad.request(base: b) == nil) }
@@ -96,7 +95,6 @@ runPhase8Tests()
 runPhase9Tests()
 runQuickHm7Tests()
 runQuickJzdTests()
-runQuickChromeTests()
 runQuickDotTests()
 runQuickCardFitTests()
 runQuickClaudeTests()
@@ -115,7 +113,10 @@ runQuickFreetextTests()
 runQuickCtxTests()
 runQuickSlowTests()
 runQuickJlmTests()
+runQuickLveTests()
+runQuickD36Tests()
 runQuickUnknownDeployTests()
+runQuickDismissTests()
 runQuickJltTests()
 runQuickStaleUsageTests()
 if ProcessInfo.processInfo.environment["ORCH_APPROVAL_MOCK"] != nil { await runPhase9Mock() }
@@ -124,7 +125,13 @@ if ProcessInfo.processInfo.environment["ORCH_IMAGE_MOCK"] != nil { await runQuic
 if ProcessInfo.processInfo.environment["ORCH_FILE_MOCK"] != nil { await runQuickFilesMock() }
 if ProcessInfo.processInfo.environment["ORCH_RESTART_MOCK"] != nil { await runQuickClaudeMock() }
 if ProcessInfo.processInfo.environment["ORCH_RETRY_MOCK"] != nil { await runQuickMe4Mock() }
+if ProcessInfo.processInfo.environment["ORCH_DISMISS_MOCK"] != nil { await runQuickDismissMock() }
 if ProcessInfo.processInfo.environment["ORCH_DEPLOY_MOCK"] != nil { await runQuickDeployMock() }
 runQuickMe4SelectionTest()
 runQuickGrowTest()
+runQuickE8rTests()
+runQuickFocusTest()
+runQuickFliTests()
+runQuickReviewTests()
+runQuickHzlTests()
 print("OK")

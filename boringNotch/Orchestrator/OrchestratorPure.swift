@@ -262,6 +262,11 @@ let promptCardBase: CGFloat = 136
 /// Extra notch height a prompt card needs so `need` (its content plus its fixed chrome) shows without scrolling.
 func promptFitExtra(need: CGFloat, base: CGFloat = promptCardBase) -> CGFloat { max(0, (need - base).rounded()) }
 
+/// Question sheet region at the expanded level with no fit asked: the expanded notch less the chrome above and below the
+/// column (measured by run.sh --cardfit, like promptCardBase).
+let promptSheetExpandedChrome: CGFloat = 60
+func promptSheetExpandedBase(screen: CGSize) -> CGFloat { expandedSize(screen: screen).height - promptSheetExpandedChrome }
+
 /// Tallest notch a prompt card may ask for: most of the screen below the menu bar (the card scrolls past this).
 func promptCardMaxHeight(screen: CGSize) -> CGFloat {
     max(expandedSize(screen: screen).height, screen.height - 80)

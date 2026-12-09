@@ -246,6 +246,8 @@ struct OrchestratorExpandedView: View {
         let open = level == .open
         // An answered card is dismissed at once; the transcript shows meanwhile instead of an empty column.
         let promptVisible = manager.prompt.map { promptIdentity($0) != cards.dismissed } ?? false
+        // Quick fli: a question is a sheet at every level; the chat gives way until it is answered.
+        let sheet = promptVisible && manager.prompt?.kind == .question
         if !manager.hasLoaded { OrchestratorConnectingView() }
         else if manager.offline { OrchestratorOfflineView() }
         else if level == .terminal { OrchestratorTerminalPanel().transition(.opacity) }
@@ -254,12 +256,12 @@ struct OrchestratorExpandedView: View {
         else {
             VStack(spacing: 6) {
                 // Open: the card takes the whole column. Expanded: the transcript stays above it.
-                if !(open && promptVisible) {
+                if !(open && promptVisible) && !sheet {
                     OrchestratorChatView(showComposer: !promptVisible, proseLineLimit: open ? 4 : nil, maxRows: 60, expanded: !open)
                         .frame(minHeight: promptVisible ? 72 : 0)
                 }
                 // Open: what Claude said before asking, a few lines, so the card is not out of context.
-                if open && promptVisible, let ctx = heldLeadIn(screen: manager.screen, blocks: store.blocks) ?? latestAssistantProse(store.blocks) {
+                if open && promptVisible && !sheet, let ctx = heldLeadIn(screen: manager.screen, blocks: store.blocks) ?? latestAssistantProse(store.blocks) {
                     PromptContextView(text: ctx)
                 }
                 if promptVisible { OrchestratorPromptCard() }
@@ -379,6 +381,10 @@ struct DeployRow: View {
             if let e = deployElapsed(deploy, now: now) {
                 Text(verbatim: formatElapsed(e)).font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(OT.C.text4)
             }
+            Button { Task { await OrchestratorManager.shared.dismissDeploy(deploy) } } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(OT.C.text4).frame(width: 14, height: 14).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("Dismiss").accessibilityLabel("Dismiss deploy")
         }
         .lineLimit(1)
         .padding(.horizontal, 8).frame(height: 20)
