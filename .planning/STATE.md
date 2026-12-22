@@ -150,3 +150,4 @@ Resume file: None
 | 261126-d36 | Auto re-send only when certain: mid-turn messages (queued_command, not in serve blocks) are never re-sent; wrapper/markdown-tolerant matching; all-block mention search | 2026-11-26 | .planning/quick/261126-d36-no-resend-of-mid-turn-messages |
 | 261202-d7m | Deploy banners have a × that hides them at once and POSTs /api/deploys/dismiss; comes back if the POST fails | 2026-12-02 | .planning/quick/261202-d7m-deploy-dismiss |
 | 261209-hzl | Claude Code 2.1.340: question card built from serve's questions (screen only for cursor and keys), live reply on serve's live flag, quote bars and table drawing stripped. Open: serve's live is false while text streams | 2026-12-09 | .planning/quick/261209-hzl-clive-question-card-and-live-reply-for-c |
+| 261222-cmd | CLAUDE.md cut to current rules and build/test commands; public-repo rule added | 2026-12-22 | .planning/quick/261222-cmd-claude-md-trim |
